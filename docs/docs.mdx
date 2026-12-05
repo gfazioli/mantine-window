@@ -1,6 +1,7 @@
 import { Table, Text } from '@mantine/core';
 import { IconCheck, IconX } from '@tabler/icons-react';
 import { InstallScript } from './components/InstallScript/InstallScript';
+import { Tutorial } from './components/Tutorial/Tutorial';
 import * as demos from './demos';
 
 > **Upgrading from an older major version?** See the [Upgrade guide](/?t=migrations) for breaking changes and step-by-step migration instructions.
@@ -163,6 +164,19 @@ The `Window` component allows you to create draggable and resizable windows with
 > For example, in the demos below, the `Window` component is rendered relative to its parent container which has `position: relative` style.
 
 <Demo data={demos.configurator} />
+
+## Video tutorial
+
+<Tutorial
+  n={4}
+  id="47iEEJZgdXE"
+  title="Add a draggable, resizable window"
+  summary="Install Window, open a floating window on your page, let people drag and resize it within limits, collapse and close it from your own state, and snap it to half the page or fill it."
+  version="3.4.6"
+  seconds={113.3}
+  captionsBurnedIn
+  published="2026-11-14"
+/>
 
 ## Controlled
 
