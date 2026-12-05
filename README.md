@@ -1,6 +1,6 @@
 # Mantine Window Component
 
-<img alt="Mantine Window" src="https://github.com/gfazioli/mantine-window/blob/master/logo.jpeg" />
+<img alt="Mantine Window" src="https://mantine-extensions.vercel.app/images/mantine-window.jpeg" />
 
 <div align="center">
   
@@ -114,6 +114,3 @@ Open source thrives when those who benefit can give back—even a small monthly 
 Your help truly matters.
 
 💚 [Become a sponsor](https://github.com/sponsors/gfazioli?o=esc) today and help me keep this project reliable, up‑to‑date, and growing for everyone.
-
----
-https://github.com/user-attachments/assets/7f80b2c0-90b1-442f-82c8-fddb75cca14e
