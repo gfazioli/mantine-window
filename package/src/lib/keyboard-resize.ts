@@ -57,6 +57,11 @@ const VERTICAL_EDGE: Record<ResizeDirection, 'top' | 'bottom' | null> = {
   left: null,
 };
 
+/** The edges the handle in `direction` moves: one, or two from a corner. */
+export function getMovedEdges(direction: ResizeDirection) {
+  return { horizontal: HORIZONTAL_EDGE[direction], vertical: VERTICAL_EDGE[direction] };
+}
+
 /** Whether the handle in `direction` changes the width and/or the height. */
 export function getResizeAxes(direction: ResizeDirection) {
   return {

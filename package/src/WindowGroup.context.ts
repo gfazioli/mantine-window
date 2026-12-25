@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { WindowRect, WindowSnapOptions } from './lib/snap';
 import type { WindowPosition, WindowSize } from './Window';
 
 /** Layouts that operate on a single window (no Group required) */
@@ -48,6 +49,8 @@ export interface WindowCallbacks {
    * `opened` prop (issue #36).
    */
   requestClose: () => void;
+  /** The rectangle as rendered (a collapsed window is as tall as its header), for the others to snap to. */
+  getRect: () => WindowRect;
 }
 
 export interface WindowGroupContextValue {
@@ -102,6 +105,12 @@ export interface WindowGroupContextValue {
 
   /** Current stacking order (bottom to top). Read-only snapshot exposed for introspection. */
   stackOrder: string[];
+
+  /** Default `snap` of the windows in this group */
+  snap?: boolean | WindowSnapOptions;
+
+  /** The rectangles of the other visible windows, for a window to snap to */
+  getSnapTargets: (windowId: string) => WindowRect[];
 
   /** Whether the tools button should be shown (true when inside a group) */
   showToolsButton: boolean;

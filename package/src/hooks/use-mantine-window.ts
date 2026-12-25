@@ -44,6 +44,7 @@ export function useMantineWindow(props: WindowBaseProps) {
     initialZIndex,
     maxZIndex,
     priority = 0,
+    snap,
   } = props;
 
   // ─── Group context (optional) ─────────────────────────────────────
@@ -131,6 +132,8 @@ export function useMantineWindow(props: WindowBaseProps) {
     boundary: withinPortal ? 'viewport' : 'parent',
     axis,
     keepInBounds,
+    snap: snap ?? groupCtx?.snap,
+    snapTargets: isInGroup ? () => groupCtx.getSnapTargets(windowId) : undefined,
     resizeStep,
     resizeShiftStep,
     // Always controlled: useWindowState owns the values, per-axis control and persistence.
@@ -171,6 +174,7 @@ export function useMantineWindow(props: WindowBaseProps) {
           setIsCollapsed: (v) => state.setIsCollapsed(v),
           setIsVisible: (v) => state.setIsVisible(v),
           requestClose: () => state.handleClose(),
+          getRect: dragResize.getRect,
         }
       );
       return () => groupCtx.unregisterWindow(windowId);

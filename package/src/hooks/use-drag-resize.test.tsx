@@ -238,3 +238,104 @@ describe('useDragResize keepInBounds', () => {
     }
   });
 });
+
+describe('useDragResize snapping', () => {
+  const box = { defaultPosition: { x: 100, y: 100 }, defaultSize: { width: 300, height: 200 } };
+
+  it('moves freely by default', () => {
+    const { getByTestId } = render(<Box {...box} />);
+    drag(getByTestId('grip'), [150, 110], [55, 14]);
+    expect(api.position).toEqual({ x: 5, y: 4 });
+  });
+
+  it('sticks to the viewport and to snapTargets, read once per gesture', () => {
+    const snapTargets = jest.fn(() => [{ x: 500, y: 400, width: 200, height: 100 }]);
+    const { getByTestId } = render(<Box {...box} snap snapTargets={snapTargets} />);
+
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 150, clientY: 110 });
+    fireEvent.mouseMove(document, { clientX: 55, clientY: 14 });
+    expect(api.position).toEqual({ x: 0, y: 0 });
+    // The right edge at 503, the bottom one at 396.
+    fireEvent.mouseMove(document, { clientX: 253, clientY: 206 });
+    expect(api.position).toEqual({ x: 200, y: 200 });
+    fireEvent.mouseUp(document);
+    expect(snapTargets).toHaveBeenCalledTimes(1);
+
+    // The others may have moved since.
+    snapTargets.mockReturnValue([{ x: 0, y: 700, width: 104, height: 10 }]);
+    drag(getByTestId('grip'), [250, 210], [153, 210]);
+    expect(api.position).toEqual({ x: 104, y: 200 });
+  });
+
+  it('reports a change only when there is one', () => {
+    const onPositionChange = jest.fn();
+    const onSizeChange = jest.fn();
+    const { getByTestId } = render(
+      <Box {...box} snap={{ grid: 50 }} {...{ onPositionChange, onSizeChange }} />
+    );
+
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 150, clientY: 110 });
+    for (const clientX of [160, 170, 190, 195, 190, 160]) {
+      fireEvent.mouseMove(document, { clientX, clientY: 110 });
+    }
+    fireEvent.mouseUp(document);
+    // On the step at 150, and back on the one at 100.
+    expect(onPositionChange.mock.calls).toEqual([[{ x: 150, y: 100 }], [{ x: 100, y: 100 }]]);
+    expect(onSizeChange).not.toHaveBeenCalled();
+  });
+
+  it('gives its rectangle for the snapTargets of another element', () => {
+    const { getByTestId } = render(<Box {...box} />);
+    expect(api.getRect()).toEqual({ x: 100, y: 100, width: 300, height: 200 });
+    drag(getByTestId('grip'), [150, 110], [190, 130]);
+    expect(api.getRect()).toEqual({ x: 140, y: 120, width: 300, height: 200 });
+
+    // As rendered, once there is a layout: a collapsed window is as tall as its header.
+    Object.defineProperty(getByTestId('box'), 'offsetHeight', { value: 40 });
+    expect(api.getRect()).toEqual({ x: 140, y: 120, width: 300, height: 40 });
+  });
+
+  it('is suspended while Alt is held, in the middle of the gesture', () => {
+    const { getByTestId } = render(<Box {...box} snap />);
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 150, clientY: 110 });
+    fireEvent.mouseMove(document, { clientX: 55, clientY: 110 });
+    expect(api.position.x).toBe(0);
+    fireEvent.mouseMove(document, { clientX: 55, clientY: 110, altKey: true });
+    expect(api.position.x).toBe(5);
+    fireEvent.mouseMove(document, { clientX: 55, clientY: 110 });
+    expect(api.position.x).toBe(0);
+    fireEvent.mouseUp(document);
+  });
+
+  it('leaves the locked axis alone', () => {
+    const { getByTestId } = render(
+      <Box {...box} defaultPosition={{ x: 100, y: 5 }} snap axis="x" />
+    );
+    drag(getByTestId('grip'), [150, 10], [56, 40]);
+    expect(api.position).toEqual({ x: 0, y: 5 });
+  });
+
+  it('rounds the resized edge to the grid, within the max size', () => {
+    const { getByTestId } = render(<Box {...box} snap={{ grid: 50 }} maxWidth={420} />);
+    drag(getByTestId('corner'), [400, 300], [433, 322]);
+    expect(api.size).toEqual({ width: 350, height: 200 });
+    drag(getByTestId('corner'), [450, 300], [560, 330]);
+    expect(api.size).toEqual({ width: 420, height: 250 });
+  });
+
+  it('takes the position back with an edge that returns to where it started', () => {
+    const { getByTestId } = render(<Box {...box} snap={{ grid: 50 }} />);
+    fireEvent.mouseDown(getByTestId('left'), { clientX: 100, clientY: 150 });
+    fireEvent.mouseMove(document, { clientX: 48, clientY: 150 });
+    expect([api.position.x, api.size.width]).toEqual([50, 350]);
+    fireEvent.mouseMove(document, { clientX: 98, clientY: 150 });
+    expect([api.position.x, api.size.width]).toEqual([100, 300]);
+    fireEvent.mouseUp(document);
+  });
+
+  it('keeps the keyboard steps, whatever the grid', () => {
+    const { getByTestId } = render(<Box {...box} snap={{ grid: 50 }} />);
+    fireEvent.keyDown(getByTestId('corner'), { key: 'ArrowRight' });
+    expect(api.size.width).toBe(310);
+  });
+});

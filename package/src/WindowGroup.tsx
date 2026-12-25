@@ -9,6 +9,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import type { WindowSnapOptions } from './lib/snap';
 import {
   bringToFront as focusInStack,
   removeFromStack,
@@ -65,6 +66,9 @@ export interface WindowGroupProps extends BoxProps {
    */
   zIndexStrategy?: ZIndexStrategy;
 
+  /** Default `snap` of the windows in this group: each can set its own, or turn it off. Default: false */
+  snap?: boolean | WindowSnapOptions;
+
   /** Ref to access group API imperatively (applyLayout, closeAll, etc.) */
   groupRef?: React.Ref<WindowGroupContextValue>;
 
@@ -103,6 +107,7 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
     initialZIndex: initialZIndexProp,
     maxZIndex,
     zIndexStrategy = 'increment',
+    snap,
     groupRef,
     onLayoutChange,
     children,
@@ -203,6 +208,14 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
   const sendToBack = useCallback((windowId: string) => {
     setItems((prev) => sendToBackInStack(prev, windowId));
   }, []);
+
+  const getSnapTargets = useCallback(
+    (windowId: string) =>
+      Array.from(callbacksRef.current.entries())
+        .filter(([id]) => id !== windowId && registryRef.current.get(id)?.isVisible)
+        .map(([, callbacks]) => callbacks.getRect()),
+    []
+  );
 
   const getWindowIds = useCallback(() => {
     return Array.from(registryRef.current.keys());
@@ -374,6 +387,8 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
       getWindowIds,
       stackOrder,
       activeWindow,
+      snap,
+      getSnapTargets,
       showToolsButton,
     }),
     [
@@ -394,6 +409,8 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
       getWindowIds,
       stackOrder,
       activeWindow,
+      snap,
+      getSnapTargets,
       showToolsButton,
     ]
   );
