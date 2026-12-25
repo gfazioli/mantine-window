@@ -27,7 +27,7 @@ export interface PackageData {
 export const PACKAGE_DATA: PackageData = {
   packageName: '@gfazioli/mantine-window',
   packageDescription:
-    'A Mantine extension that renders draggable, resizable floating windows with keyboard resizing, persistent state, drag bounds, an axis lock, collapsible content and z-index management. Includes a WindowGroup compound component with layout presets, and a headless useDragResize hook that brings the same drag and resize to any element.',
+    'A Mantine extension that renders draggable, resizable floating windows with snapping, drop zones, keyboard resizing, persistent state, drag bounds, an axis lock, collapsible content and a stacking priority. Includes a WindowGroup compound component with layout presets, and a headless useDragResize hook that brings the same drag and resize to any element.',
   mdxFileUrl: 'https://github.com/gfazioli/mantine-window/blob/master/docs/docs.mdx',
   repositoryUrl: 'https://github.com/gfazioli/mantine-window',
   licenseUrl: 'https://github.com/gfazioli/mantine-window/blob/master/LICENSE',

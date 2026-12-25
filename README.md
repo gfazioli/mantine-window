@@ -42,13 +42,15 @@ It requires **Mantine 9.x** and **React 19**.
 - Persistent state via localStorage (position, size, collapse state)
 - Configurable drag boundaries to constrain movement
 - `axis` prop to lock dragging to one direction
+- `snap`: edges stick to the viewport or container, to the other windows of a group, or to a grid, while dragging and resizing; hold Alt to move freely
+- `zones`: drop a window on an edge or a corner to fill a half, a quarter or the whole area, or on zones of your own, with a live preview
 - Touch-friendly: a swipe scrolls overflowing content, each window follows only its own finger, bigger touch targets on coarse pointers
 - `keepInBounds`: windows move back inside, and shrink to fit, when a phone rotates or the viewport or container shrinks
 - Keyboard resizing on one focusable WAI-ARIA `separator` handle: arrow keys, Shift for a bigger step, Home / End to the min / max size
 - Min/max size constraints with multi-unit support
 - Collapsible content with double-click header toggle
-- Z-index management with bring-to-front on interaction
-- `Window.Group` compound component for coordinated multi-window management
+- Z-index management with bring-to-front on interaction, and a `priority` for windows that stay above the others whichever is focused
+- `Window.Group` compound component for coordinated multi-window management, with the active window exposed as `data-active`
 - Layout presets: snap, tile, columns, rows, fill
 - Full Mantine Styles API support with fine-grained classNames
 - SSR-safe with hydration-compatible viewport unit resolution

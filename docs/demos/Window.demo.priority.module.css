@@ -1,0 +1,32 @@
+/* The window in use carries data-active: only the others change. */
+.root:not([data-active]) {
+  box-shadow: var(--mantine-shadow-xs);
+
+  @mixin light {
+    background: var(--mantine-color-gray-0);
+  }
+
+  @mixin dark {
+    background: var(--mantine-color-dark-7);
+  }
+
+  .title {
+    @mixin light {
+      color: color-mix(in srgb, var(--mantine-color-gray-7) 60%, var(--mantine-color-gray-6));
+    }
+
+    @mixin dark {
+      color: color-mix(in srgb, var(--mantine-color-dark-1) 60%, var(--mantine-color-dark-2));
+    }
+  }
+
+  .control:not(:hover, :focus-visible) {
+    @mixin light {
+      background: var(--mantine-color-gray-6);
+    }
+
+    @mixin dark {
+      background: var(--mantine-color-dark-2);
+    }
+  }
+}
