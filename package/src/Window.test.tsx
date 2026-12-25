@@ -1,5 +1,5 @@
 import { DirectionProvider, MantineProvider } from '@mantine/core';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React, { createRef, useRef, useState } from 'react';
 import { __resetStandaloneStacks } from './lib/standalone-stack';
 import { Window } from './Window';
@@ -1511,6 +1511,26 @@ describe('Window.Group', () => {
     expect(screen.getByTestId('active').textContent).toBe('b');
     fireEvent.click(screen.getByRole('dialog', { name: 'A' }));
     expect(screen.getByTestId('active').textContent).toBe('a');
+  });
+
+  it('lays the windows of a group within a portal out in the viewport', async () => {
+    const groupRef = createRef<WindowGroupContextValue>();
+    renderWithMantine(
+      <Window.Group withinPortal groupRef={groupRef} defaultLayout="arrange-columns">
+        <Window id="a" opened title="A" />
+        <Window id="b" opened title="B" />
+      </Window.Group>
+    );
+    const rect = (name: string) => {
+      const { left, top, width, height } = screen.getByRole('dialog', { name }).style;
+      return [left, top, width, height].map(parseFloat);
+    };
+    // jsdom's viewport is 1024 × 768, and its group has no size of its own.
+    await waitFor(() => expect(rect('B')).toEqual([514, 0, 510, 768]));
+    expect(rect('A')).toEqual([0, 0, 510, 768]);
+
+    act(() => groupRef.current?.applyLayout('arrange-rows'));
+    expect(rect('B')).toEqual([0, 386, 1024, 382]);
   });
 
   it('measures the group and gives its element to a ref, both at once', () => {
