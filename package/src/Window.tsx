@@ -34,6 +34,7 @@ import {
   TileIcon,
 } from './LayoutIcons';
 import type { ResizeDirection } from './lib/keyboard-resize';
+import type { WindowSnapOptions } from './lib/snap';
 import { WindowGroup } from './WindowGroup';
 import classes from './Window.module.css';
 
@@ -243,6 +244,14 @@ export interface WindowBaseProps {
    */
   keepInBounds?: boolean;
 
+  /**
+   * Makes the edges of the window stick while it is dragged or resized with the pointer: to the
+   * viewport, the container and `dragBounds`; inside a `Window.Group`, to the other windows; or to
+   * a grid. An object sets each of them. Holding Alt (Option) suspends it. Default: the group's
+   * `snap`, or `false`
+   */
+  snap?: boolean | WindowSnapOptions;
+
   // ─── Behavior ───────────────────────────────────────────────────────
 
   /** Whether to persist position and size in localStorage. You have to set the `id` or `title` prop for persistence to work. Default: false */
@@ -396,6 +405,7 @@ export const Window = factory<WindowFactory>((_props) => {
     maxHeight,
     dragBounds,
     keepInBounds,
+    snap,
     priority,
     x,
     y,

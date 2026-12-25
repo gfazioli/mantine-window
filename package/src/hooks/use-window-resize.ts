@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef } from 'react';
 import type { ResizeDirection } from '../lib/keyboard-resize';
+import { snapResizeDelta, type SnapContext } from '../lib/snap';
 import { clampHeight, clampWidth, type SizeConstraints } from '../lib/window-constraints';
 
 export type { ResizeDirection };
@@ -24,6 +25,8 @@ export interface UseWindowResizeOptions {
   positionPx: { x: number; y: number };
   sizePx: { width: number; height: number };
   constraintsPx: SizeConstraints;
+  /** What the moved edges stick to, or `null`. */
+  getSnapContext: () => SnapContext | null;
   setPosition: (position: { x: number; y: number }) => void;
   setSize: (size: { width: number; height: number }) => void;
   onResizeStart?: () => void;
@@ -31,8 +34,16 @@ export interface UseWindowResizeOptions {
 }
 
 export function useWindowResize(options: UseWindowResizeOptions) {
-  const { positionPx, sizePx, constraintsPx, setPosition, setSize, onResizeStart, onResizeEnd } =
-    options;
+  const {
+    positionPx,
+    sizePx,
+    constraintsPx,
+    getSnapContext,
+    setPosition,
+    setSize,
+    onResizeStart,
+    onResizeEnd,
+  } = options;
 
   // Kept in refs so an inline arrow from the consumer does not re-create the
   // memoized handler map on every render.
@@ -48,9 +59,23 @@ export function useWindowResize(options: UseWindowResizeOptions) {
   const resizeStart = useRef({ x: 0, y: 0, width: 0, height: 0, posX: 0, posY: 0 });
 
   const handleResize = useCallback(
-    (clientX: number, clientY: number) => {
-      const deltaX = clientX - resizeStart.current.x;
-      const deltaY = clientY - resizeStart.current.y;
+    /** `free`: the modifier is held, so the edges stick to nothing. */
+    (clientX: number, clientY: number, free = false) => {
+      let deltaX = clientX - resizeStart.current.x;
+      let deltaY = clientY - resizeStart.current.y;
+
+      const snapContext = free ? null : getSnapContext();
+      if (snapContext && resizeDirection.current) {
+        const { posX: x, posY: y, width, height } = resizeStart.current;
+        const start = { x, y, width, height };
+        const delta = { x: deltaX, y: deltaY };
+        ({ x: deltaX, y: deltaY } = snapResizeDelta(
+          resizeDirection.current,
+          start,
+          delta,
+          snapContext
+        ));
+      }
 
       let newWidth = sizePx.width;
       let newHeight = sizePx.height;
@@ -153,11 +178,9 @@ export function useWindowResize(options: UseWindowResizeOptions) {
       }
 
       setSize({ width: newWidth, height: newHeight });
-      if (newX !== resizeStart.current.posX || newY !== resizeStart.current.posY) {
-        setPosition({ x: newX, y: newY });
-      }
+      setPosition({ x: newX, y: newY });
     },
-    [sizePx, constraintsPx, setSize, setPosition]
+    [sizePx, constraintsPx, getSnapContext, setSize, setPosition]
   );
 
   const createResizeHandlers = useCallback(

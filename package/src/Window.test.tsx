@@ -2436,3 +2436,48 @@ describe('Window keepInBounds with drags and resizes', () => {
     expect(resizeFarRight(false)).toEqual({ width: 900, height: 300 });
   });
 });
+
+describe('Window snapping', () => {
+  const headerOf = (title: string) => screen.getByText(title);
+  const styleOf = (title: string) => screen.getByRole('dialog', { name: title }).style;
+  const rectOf = (title: string) => {
+    const { left, top, width, height } = styleOf(title);
+    return [left, top, width, height].map(parseFloat);
+  };
+
+  const dragBy = (title: string, x: number, y: number, init: MouseEventInit = {}) => {
+    fireEvent.mouseDown(headerOf(title), { clientX: 0, clientY: 0 });
+    fireEvent.mouseMove(document, { clientX: x, clientY: y, ...init });
+    fireEvent.mouseUp(document);
+  };
+
+  const props = { opened: true, defaultWidth: 300, defaultHeight: 200, defaultY: 100 };
+
+  it('snaps to the other visible windows of the group, with the default of the group', () => {
+    renderWithMantine(
+      <Window.Group withinPortal snap>
+        <Window id="a" title="A" {...props} defaultX={50} />
+        <Window id="b" title="B" {...props} defaultX={500} />
+        <Window id="hidden" title="Hidden" {...props} opened={false} defaultX={362} />
+      </Window.Group>
+    );
+
+    // B's left edge to 356: A's right edge is at 350.
+    dragBy('B', -144, 95);
+    expect(rectOf('B')).toEqual([350, 195, 300, 200]);
+
+    dragBy('B', 5, 0, { altKey: true });
+    expect(rectOf('B')[0]).toBe(355);
+  });
+
+  it('lets a window turn the snapping of its group off', () => {
+    renderWithMantine(
+      <Window.Group withinPortal snap>
+        <Window id="a" title="A" {...props} defaultX={50} />
+        <Window id="b" title="B" {...props} defaultX={500} snap={false} />
+      </Window.Group>
+    );
+    dragBy('B', -144, 95);
+    expect(rectOf('B')[0]).toBe(356);
+  });
+});

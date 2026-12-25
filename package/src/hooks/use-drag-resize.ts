@@ -6,6 +6,12 @@ import {
   type KeyboardResizeLimits,
   type ResizeDirection,
 } from '../lib/keyboard-resize';
+import {
+  resolveSnap,
+  type SnapContext,
+  type WindowRect,
+  type WindowSnapOptions,
+} from '../lib/snap';
 import { clampToArea } from '../lib/window-constraints';
 import type { WindowBounds, WindowPosition, WindowSize } from '../Window';
 import { useWindowConstraints } from './use-window-constraints';
@@ -60,6 +66,17 @@ export interface UseDragResizeOptions {
    * @default true
    */
   keepInBounds?: boolean;
+
+  /**
+   * Makes the edges stick while dragging and resizing with the pointer: to the boundary and
+   * `dragBounds`, to the rectangles of `snapTargets`, or to a grid. Holding Alt (Option)
+   * suspends it. Keyboard resizing keeps its steps.
+   * @default false
+   */
+  snap?: boolean | WindowSnapOptions;
+
+  /** The other rectangles to stick to, in pixels of the boundary. Read once per gesture. */
+  snapTargets?: () => WindowRect[];
 
   /** Pixels added or removed by an arrow key on a keyboard resize handle. @default 10 */
   resizeStep?: number;
@@ -136,6 +153,9 @@ export interface UseDragResizeReturnValue<T extends HTMLElement = HTMLDivElement
   /** `true` while a pointer resize gesture is in progress. */
   isResizing: boolean;
 
+  /** The rectangle of the element as rendered, in pixels of the boundary: what the `snapTargets` of another element need. */
+  getRect: () => WindowRect;
+
   /** Size of the boundary (viewport or offset parent) in pixels; `0` until it has been measured. */
   boundarySize: { width: number; height: number };
 
@@ -185,6 +205,8 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     boundary = 'viewport',
     axis,
     keepInBounds = true,
+    snap,
+    snapTargets,
     resizeStep = 10,
     resizeShiftStep = 50,
     onPositionChange,
@@ -277,11 +299,60 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     ? dimensions.viewportDimensions
     : dimensions.containerDimensions;
 
+  const constraintsRef = useRef(constraints);
+  constraintsRef.current = constraints;
+
+  // A collapsed window is only as tall as its header, and an element driven by this hook may not
+  // use `size` at all; `0` means not laid out, so its size is all there is to go by. Layout sizes,
+  // not `getBoundingClientRect`, so a transformed ancestor does not skew them.
+  const getRect = useCallback((): WindowRect => {
+    const { positionPx: pos, sizePx: sz } = constraintsRef.current;
+    const el = elementRef.current;
+    return { ...pos, width: el?.offsetWidth || sz.width, height: el?.offsetHeight || sz.height };
+  }, []);
+
+  // ─── Snapping ───────────────────────────────────────────────────────
+
+  const resolvedSnap = resolveSnap(snap);
+  // Measured once per gesture, when it first moves: the others stay put while this one does.
+  const targetsRef = useRef<WindowRect[] | null>(null);
+
+  const getSnapContext = (): SnapContext | null =>
+    resolvedSnap && {
+      snap: resolvedSnap,
+      area: boundarySize,
+      dragBounds: constraints.dragBoundsPx,
+      targets: (targetsRef.current ??= (resolvedSnap.windows && snapTargets?.()) || []),
+    };
+
   // ─── Pointer gestures ───────────────────────────────────────────────
+
+  // Where the current gesture put the element last. While it sticks to something, or is stopped by
+  // a limit, most moves put it there again: that is not a change.
+  const gestureRect = useRef<WindowRect>({ x: 0, y: 0, width: 0, height: 0 });
+
+  const startGesture = () => {
+    gestureRect.current = { ...constraints.positionPx, ...constraints.sizePx };
+    targetsRef.current = null;
+  };
+
+  const gestureSetters = {
+    setPosition: (next: { x: number; y: number }) => {
+      if (next.x !== gestureRect.current.x || next.y !== gestureRect.current.y) {
+        gestureRect.current = { ...gestureRect.current, ...next };
+        setPosition(next);
+      }
+    },
+    setSize: (next: { width: number; height: number }) => {
+      if (next.width !== gestureRect.current.width || next.height !== gestureRect.current.height) {
+        gestureRect.current = { ...gestureRect.current, ...next };
+        setSize(next);
+      }
+    },
+  };
 
   const drag = useWindowDrag({
     positionPx: constraints.positionPx,
-    sizePx: constraints.sizePx,
     dragBoundsPx: constraints.dragBoundsPx,
     withinPortal,
     viewportWidth: dimensions.viewportDimensions.width,
@@ -290,9 +361,11 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     containerHeight: dimensions.containerDimensions.height,
     axis,
     keepInBounds,
-    elementRef,
-    setPosition,
+    getRect,
+    getSnapContext,
+    setPosition: gestureSetters.setPosition,
     onDragStart: () => {
+      startGesture();
       setIsDragging(true);
       callbacksRef.current.onDragStart?.();
     },
@@ -306,9 +379,10 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     positionPx: constraints.positionPx,
     sizePx: constraints.sizePx,
     constraintsPx: constraints.constraintsPx,
-    setPosition,
-    setSize,
+    getSnapContext,
+    ...gestureSetters,
     onResizeStart: () => {
+      startGesture();
       setIsResizing(true);
       callbacksRef.current.onResizeStart?.();
     },
@@ -351,10 +425,10 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
         return;
       }
 
-      dragRef.current.handleDragMove(e.clientX, e.clientY);
+      dragRef.current.handleDragMove(e.clientX, e.clientY, e.altKey);
 
       if (resizeRef.current.isResizing.current) {
-        resizeRef.current.handleResize(e.clientX, e.clientY);
+        resizeRef.current.handleResize(e.clientX, e.clientY, e.altKey);
       }
     };
 
@@ -388,10 +462,10 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
         return;
       }
 
-      dragRef.current.handleDragMove(touch.clientX, touch.clientY);
+      dragRef.current.handleDragMove(touch.clientX, touch.clientY, e.altKey);
 
       if (resizeRef.current.isResizing.current) {
-        resizeRef.current.handleResize(touch.clientX, touch.clientY);
+        resizeRef.current.handleResize(touch.clientX, touch.clientY, e.altKey);
       }
     };
 
@@ -443,11 +517,9 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
 
     const { positionPx: pos, sizePx: sz } = constraints;
 
-    // What must fit is the rendered box: a collapsed window is only as tall as its header, and
-    // its expanded height is kept for when it opens again. `0` means not laid out: use the size.
-    const el = elementRef.current;
-    const renderedWidth = el?.offsetWidth || sz.width;
-    const renderedHeight = el?.offsetHeight || sz.height;
+    // What must fit is the rendered box: a collapsed window keeps its expanded height for when it
+    // opens again.
+    const { width: renderedWidth, height: renderedHeight } = getRect();
 
     // Only what overflows as rendered shrinks. The boundary wins over the min size here, as it
     // does for keyboard resizing.
@@ -608,6 +680,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     setSize,
     isDragging,
     isResizing,
+    getRect,
     boundarySize,
     getDragHandleProps,
     getResizeHandleProps,

@@ -1326,6 +1326,23 @@ export function TouchAndSmallBoundaries() {
   );
 }
 
+// Issue #59: edges stick to the boundary and to the other window; Alt suspends it.
+export function Snapping() {
+  const [grid, setGrid] = React.useState(0);
+
+  return (
+    <Stack>
+      <Button variant="default" w={200} onClick={() => setGrid(grid ? 0 : 40)}>
+        {grid ? `Grid ${grid}px` : 'No grid'}
+      </Button>
+      <Window.Group h={500} snap={{ grid }}>
+        <Window id="snap-a" title="A" opened defaultX={40} defaultY={40} defaultWidth={280} />
+        <Window id="snap-b" title="B" opened defaultX={400} defaultY={80} defaultWidth={280} />
+      </Window.Group>
+    </Stack>
+  );
+}
+
 // Issue #62: the palette stays above, stand-alone windows included.
 export function StackingPriority() {
   return (

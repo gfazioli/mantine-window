@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import { snapPosition, type SnapContext, type WindowRect } from '../lib/snap';
 import { applyDragBounds, type DragConstraints } from '../lib/window-constraints';
 
 /**
@@ -63,7 +64,6 @@ function isInScrollableContent(target: EventTarget | null, handle: EventTarget |
 
 export interface UseWindowDragOptions {
   positionPx: { x: number; y: number };
-  sizePx: { width: number; height: number };
   dragBoundsPx: { minX?: number; maxX?: number; minY?: number; maxY?: number } | null;
   withinPortal: boolean;
   viewportWidth: number;
@@ -74,8 +74,10 @@ export interface UseWindowDragOptions {
   axis?: 'x' | 'y';
   /** Keeps the element inside the boundary even where `dragBounds` would let it out. */
   keepInBounds?: boolean;
-  /** The dragged element, measured once per gesture so the bounds use its rendered size. */
-  elementRef: React.RefObject<HTMLElement | null>;
+  /** The dragged element as rendered, measured once per gesture for the bounds. */
+  getRect: () => WindowRect;
+  /** What the element sticks to while it is dragged, or `null`. */
+  getSnapContext: () => SnapContext | null;
   setPosition: (position: { x: number; y: number }) => void;
   onDragStart?: () => void;
   onDragEnd?: () => void;
@@ -84,7 +86,6 @@ export interface UseWindowDragOptions {
 export function useWindowDrag(options: UseWindowDragOptions) {
   const {
     positionPx,
-    sizePx,
     dragBoundsPx,
     withinPortal,
     viewportWidth,
@@ -93,7 +94,8 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     containerHeight,
     axis,
     keepInBounds = false,
-    elementRef,
+    getRect,
+    getSnapContext,
     setPosition,
     onDragStart,
     onDragEnd,
@@ -105,7 +107,7 @@ export function useWindowDrag(options: UseWindowDragOptions) {
   const dragStart = useRef({ x: 0, y: 0 });
   // Where the element was when the gesture started: the locked axis of `axis` stays there.
   const dragOrigin = useRef({ x: 0, y: 0 });
-  // The element's rendered size for this gesture (0 = not measured, use sizePx).
+  // The element's rendered size for this gesture, which is what has to stay inside the bounds.
   const dragSize = useRef({ width: 0, height: 0 });
 
   // Kept in refs so a consumer passing an inline arrow does not re-create the
@@ -115,24 +117,13 @@ export function useWindowDrag(options: UseWindowDragOptions) {
   const onDragEndRef = useRef(onDragEnd);
   onDragEndRef.current = onDragEnd;
 
-  /**
-   * Measures the element once at the start of a gesture. Its rendered size is what has
-   * to stay inside the bounds: a collapsed window is only as tall as its header, and an
-   * element driven by the headless hook may not use `size` at all. Layout sizes, not
-   * `getBoundingClientRect`, so a transformed ancestor does not skew them.
-   */
-  const measureElement = useCallback(() => {
-    const el = elementRef.current;
-    dragSize.current = { width: el?.offsetWidth ?? 0, height: el?.offsetHeight ?? 0 };
-  }, [elementRef]);
-
   const applyBounds = useCallback(
     (newX: number, newY: number): { x: number; y: number } => {
       const constraints: DragConstraints = {
         dragBounds: dragBoundsPx,
         withinPortal,
-        windowWidth: dragSize.current.width || sizePx.width,
-        windowHeight: dragSize.current.height || sizePx.height,
+        windowWidth: dragSize.current.width,
+        windowHeight: dragSize.current.height,
         viewportWidth,
         viewportHeight,
         containerWidth,
@@ -145,13 +136,25 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     [
       dragBoundsPx,
       withinPortal,
-      sizePx,
       viewportWidth,
       viewportHeight,
       containerWidth,
       containerHeight,
       keepInBounds,
     ]
+  );
+
+  const beginDrag = useCallback(
+    (clientX: number, clientY: number, touch: number | null) => {
+      isDragging.current = true;
+      touchId.current = touch;
+      dragStart.current = { x: clientX - positionPx.x, y: clientY - positionPx.y };
+      dragOrigin.current = { x: positionPx.x, y: positionPx.y };
+      dragSize.current = getRect();
+      document.body.style.userSelect = 'none';
+      onDragStartRef.current?.();
+    },
+    [positionPx, getRect]
   );
 
   const handleMouseDownDrag = useCallback(
@@ -166,21 +169,12 @@ export function useWindowDrag(options: UseWindowDragOptions) {
         return;
       }
 
-      isDragging.current = true;
-      touchId.current = null;
-      dragStart.current = {
-        x: e.clientX - positionPx.x,
-        y: e.clientY - positionPx.y,
-      };
-      dragOrigin.current = { x: positionPx.x, y: positionPx.y };
-      measureElement();
-      document.body.style.userSelect = 'none';
       e.preventDefault();
-      // Emitted only past the bail-outs above: a mousedown on a resize handle or on an
-      // interactive child is not a drag, and must not open a gesture that never closes.
-      onDragStartRef.current?.();
+      // Only past the bail-outs above: a mousedown on a resize handle or on an interactive
+      // child is not a drag, and must not open a gesture that never closes.
+      beginDrag(e.clientX, e.clientY, null);
     },
-    [positionPx, measureElement]
+    [beginDrag]
   );
 
   const handleTouchStartDrag = useCallback(
@@ -196,40 +190,33 @@ export function useWindowDrag(options: UseWindowDragOptions) {
       // The finger that just landed, not `touches[0]`: with a finger already on another
       // window, that one is first in the list and this window would follow it.
       const touch = e.changedTouches[0];
-      isDragging.current = true;
-      touchId.current = touch.identifier;
-      dragStart.current = {
-        x: touch.clientX - positionPx.x,
-        y: touch.clientY - positionPx.y,
-      };
-      dragOrigin.current = { x: positionPx.x, y: positionPx.y };
-      measureElement();
-      document.body.style.userSelect = 'none';
       // No preventDefault(): React registers touchstart as a passive listener, so it would be
       // ignored and only log an error. The header's `touch-action: none` and the document's
       // non-passive touchmove listener are what keep the page from scrolling.
-      onDragStartRef.current?.();
+      beginDrag(touch.clientX, touch.clientY, touch.identifier);
     },
-    [positionPx, measureElement]
+    [beginDrag]
   );
 
-  const handleDragMove = useCallback(
-    (clientX: number, clientY: number) => {
-      if (!isDragging.current) {
-        return;
-      }
+  /** `free`: the modifier is held, so the element sticks to nothing. */
+  const handleDragMove = (clientX: number, clientY: number, free = false) => {
+    if (!isDragging.current) {
+      return;
+    }
 
-      const newX = clientX - dragStart.current.x;
-      const newY = clientY - dragStart.current.y;
-      const bounded = applyBounds(newX, newY);
+    let next = applyBounds(clientX - dragStart.current.x, clientY - dragStart.current.y);
 
-      setPosition({
-        x: axis === 'y' ? dragOrigin.current.x : bounded.x,
-        y: axis === 'x' ? dragOrigin.current.y : bounded.y,
-      });
-    },
-    [applyBounds, setPosition, axis]
-  );
+    const snapContext = free ? null : getSnapContext();
+    if (snapContext) {
+      const { width, height } = dragSize.current;
+      next = snapPosition({ ...next, width, height }, snapContext, ({ x, y }) => applyBounds(x, y));
+    }
+
+    setPosition({
+      x: axis === 'y' ? dragOrigin.current.x : next.x,
+      y: axis === 'x' ? dragOrigin.current.y : next.y,
+    });
+  };
 
   const handleDragEnd = useCallback(() => {
     // The global mouseup/touchend listener calls this whenever EITHER gesture is
