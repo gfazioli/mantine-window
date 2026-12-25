@@ -284,6 +284,20 @@ describe('useDragResize snapping', () => {
     expect(onSizeChange).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['snap', { snap: { grid: 40 } }, 100],
+    ['zones', { zones: true }, 100],
+    ['neither', {}, 102],
+  ])('a click whose pointer slips by two pixels, with %s', (_, options, x) => {
+    const { getByTestId } = render(<Box {...box} {...options} />);
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 150, clientY: 110 });
+    fireEvent.mouseMove(document, { clientX: 152, clientY: 110 });
+    expect(api.position).toEqual({ x, y: 100 });
+    fireEvent.mouseMove(document, { clientX: 190, clientY: 110 });
+    expect(api.position.x).toBeGreaterThan(110);
+    fireEvent.mouseUp(document);
+  });
+
   it('gives its rectangle for the snapTargets of another element', () => {
     const { getByTestId } = render(<Box {...box} />);
     expect(api.getRect()).toEqual({ x: 100, y: 100, width: 300, height: 200 });
@@ -409,6 +423,64 @@ describe('useDragResize zones', () => {
     drag(getByTestId('corner'), [512, 768], [612, 768]);
     drag(getByTestId('grip'), [150, 10], [300, 300]);
     expect(api.size.width).toBe(612);
+  });
+
+  it('gives the size back when one side is controlled and kept its own in the zone', () => {
+    function PinnedWidth() {
+      const [height, setHeight] = React.useState(200);
+      return (
+        <Box
+          defaultPosition={{ x: 300, y: 300 }}
+          size={{ width: 300, height }}
+          onSizeChange={(size) => setHeight(size.height as number)}
+          zones
+        />
+      );
+    }
+    const { getByTestId } = render(<PinnedWidth />);
+    drag(getByTestId('grip'), [350, 310], [2, 400]);
+    expect(api.size).toEqual({ width: 300, height: 768 });
+    drag(getByTestId('grip'), [50, 10], [400, 300]);
+    expect(api.size).toEqual({ width: 300, height: 200 });
+  });
+
+  it("gives a size back once: the next one is the user's", () => {
+    const { getByTestId } = render(
+      <Box defaultPosition={{ x: 300, y: 300 }} defaultSize={{ width: 300, height: 200 }} zones />
+    );
+    drag(getByTestId('grip'), [350, 310], [2, 400]);
+    drag(getByTestId('grip'), [50, 10], [400, 300]);
+    expect(api.size).toEqual({ width: 300, height: 200 });
+
+    // As a layout of the tools menu does: the size of the zone, without the zone.
+    act(() => api.setSize({ width: 512, height: 768 }));
+    drag(getByTestId('grip'), [400, 10], [420, 20]);
+    expect(api.size).toEqual({ width: 512, height: 768 });
+  });
+
+  it('counts Alt at once, pressed or released with the pointer still', () => {
+    const { getByTestId } = render(
+      <Box defaultPosition={{ x: 300, y: 300 }} defaultSize={{ width: 300, height: 200 }} zones />
+    );
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 350, clientY: 310 });
+    fireEvent.mouseMove(document, { clientX: 2, clientY: 400 });
+    expect(api.activeZone?.id).toBe('left');
+    fireEvent.keyDown(document, { key: 'Alt' });
+    expect(api.activeZone).toBeNull();
+    fireEvent.keyUp(document, { key: 'Alt' });
+    expect(api.activeZone?.id).toBe('left');
+    // Prevented, or Windows opens the browser's menu; outside a gesture the key is not ours.
+    expect(fireEvent.keyDown(document, { key: 'Alt' })).toBe(false);
+    fireEvent.mouseUp(document, { altKey: true });
+    expect(api.size).toEqual({ width: 300, height: 200 });
+    expect(fireEvent.keyDown(document, { key: 'Alt' })).toBe(true);
+
+    // Not a move of its own before the first of a gesture: there is none to repeat.
+    act(() => api.setPosition({ x: 500, y: 300 }));
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 550, clientY: 310 });
+    fireEvent.keyDown(document, { key: 'Alt' });
+    fireEvent.mouseUp(document);
+    expect(api.position).toEqual({ x: 500, y: 300 });
   });
 
   it('drops in no zone when the system takes the touch over, or the element unmounts', () => {

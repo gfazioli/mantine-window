@@ -344,13 +344,15 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
       targets: (targetsRef.current ??= (resolvedSnap.windows && snapTargets?.()) || []),
     };
 
-  const { activeZone, startZones, moveZones, endZones, getRestoreSize, fitZoned } = useWindowZones({
-    // A zone changes both coordinates, which a locked axis does not allow.
-    zones: (!axis && zones) || null,
-    withinPortal,
-    area: boundarySize,
-    elementRef,
-  });
+  const { activeZone, startZones, moveZones, endZones, takeRestoreSize, fitZoned } = useWindowZones(
+    {
+      // A zone changes both coordinates, which a locked axis does not allow.
+      zones: (!axis && zones) || null,
+      withinPortal,
+      area: boundarySize,
+      elementRef,
+    }
+  );
 
   // ─── Pointer gestures ───────────────────────────────────────────────
 
@@ -358,7 +360,11 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
   // a limit, most moves put it there again: that is not a change.
   const gestureRect = useRef<WindowRect>({ x: 0, y: 0, width: 0, height: 0 });
 
+  // Where the pointer moved last in this gesture, for a modifier pressed while it is still.
+  const lastMoveRef = useRef<{ x: number; y: number } | null>(null);
+
   const startGesture = () => {
+    lastMoveRef.current = null;
     gestureRect.current = { ...constraints.positionPx, ...constraints.sizePx };
     targetsRef.current = null;
   };
@@ -390,8 +396,9 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     axis,
     keepInBounds,
     getRect,
+    waitsForSlop: Boolean(snap || zones),
     getSnapContext,
-    getRestoreSize,
+    takeRestoreSize,
     ...gestureSetters,
     onDragStart: (clientX, clientY) => {
       startGesture();
@@ -464,17 +471,33 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
       }
     };
 
+    const moveGesture = (x: number, y: number, free: boolean) => {
+      dragRef.current.handleDragMove(x, y, free);
+
+      if (resizeRef.current.isResizing.current) {
+        resizeRef.current.handleResize(x, y, free);
+      }
+
+      lastMoveRef.current = { x, y };
+    };
+
+    // Alt pressed or released with the pointer still counts at once, not from the next move.
+    const handleAlt = (e: KeyboardEvent) => {
+      const isActive = dragRef.current.isDragging.current || resizeRef.current.isResizing.current;
+      if (e.key === 'Alt' && isActive && lastMoveRef.current) {
+        // On Windows it would also open the browser's menu.
+        e.preventDefault();
+        moveGesture(lastMoveRef.current.x, lastMoveRef.current.y, e.type === 'keydown');
+      }
+    };
+
     const handleMouseMove = (e: MouseEvent) => {
       // A touch gesture follows its finger only, never the mouse events emulated from it.
       if (activeTouchId() !== null) {
         return;
       }
 
-      dragRef.current.handleDragMove(e.clientX, e.clientY, e.altKey);
-
-      if (resizeRef.current.isResizing.current) {
-        resizeRef.current.handleResize(e.clientX, e.clientY, e.altKey);
-      }
+      moveGesture(e.clientX, e.clientY, e.altKey);
     };
 
     const handleMouseUp = () => {
@@ -507,11 +530,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
         return;
       }
 
-      dragRef.current.handleDragMove(touch.clientX, touch.clientY, e.altKey);
-
-      if (resizeRef.current.isResizing.current) {
-        resizeRef.current.handleResize(touch.clientX, touch.clientY, e.altKey);
-      }
+      moveGesture(touch.clientX, touch.clientY, e.altKey);
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
@@ -528,6 +547,8 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
 
     document.addEventListener('mousemove', handleMouseMove);
     document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener('keydown', handleAlt);
+    document.addEventListener('keyup', handleAlt);
     document.addEventListener('touchstart', handleTouchStart, { capture: true, passive: true });
     document.addEventListener('touchmove', handleTouchMove, { passive: false });
     document.addEventListener('touchend', handleTouchEnd);
@@ -536,6 +557,8 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     return () => {
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener('keydown', handleAlt);
+      document.removeEventListener('keyup', handleAlt);
       document.removeEventListener('touchstart', handleTouchStart, { capture: true });
       document.removeEventListener('touchmove', handleTouchMove, {
         passive: false,

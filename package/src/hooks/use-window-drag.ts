@@ -78,10 +78,12 @@ export interface UseWindowDragOptions {
   keepInBounds?: boolean;
   /** The dragged element as rendered, measured once per gesture for the bounds. */
   getRect: () => WindowRect;
+  /** Snaps or has zones: a click whose pointer slips must not move it off the place it took. */
+  waitsForSlop: boolean;
   /** What the element sticks to while it is dragged, or `null`. */
   getSnapContext: () => SnapContext | null;
   /** The size to give back to an element dragged out of the zone it was dropped in, or `null`. */
-  getRestoreSize: (size: { width: number; height: number }) => {
+  takeRestoreSize: (size: { width: number; height: number }) => {
     width: number;
     height: number;
   } | null;
@@ -106,8 +108,9 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     axis,
     keepInBounds = false,
     getRect,
+    waitsForSlop,
     getSnapContext,
-    getRestoreSize,
+    takeRestoreSize,
     setPosition,
     setSize,
     onDragStart,
@@ -220,7 +223,7 @@ export function useWindowDrag(options: UseWindowDragOptions) {
 
   /** Dragged out of a zone, the element takes its earlier size back, still under the pointer. */
   const restoreSize = () => {
-    const size = getRestoreSize(gestureSize.current);
+    const size = takeRestoreSize(gestureSize.current);
     if (!size) {
       return;
     }
@@ -256,6 +259,8 @@ export function useWindowDrag(options: UseWindowDragOptions) {
       travelled.current = Math.hypot(travelX, travelY) >= DRAG_SLOP;
       if (travelled.current) {
         restoreSize();
+      } else if (waitsForSlop) {
+        return;
       }
     }
 

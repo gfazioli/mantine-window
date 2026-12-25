@@ -1,5 +1,6 @@
 import { useMounted, useViewportSize } from '@mantine/hooks';
 import { useEffect, useState } from 'react';
+import { observeInnerSize } from '../lib/observe-inner-size';
 
 export interface UseWindowDimensionsOptions {
   withinPortal?: boolean;
@@ -29,25 +30,7 @@ export function useWindowDimensions(options: UseWindowDimensionsOptions) {
       return undefined;
     }
 
-    // Get initial dimensions immediately to avoid flicker
-    setContainerDimensions({
-      width: parent.clientWidth,
-      height: parent.clientHeight,
-    });
-
-    // Observe for resize changes
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (entry) {
-        setContainerDimensions({
-          width: entry.contentRect.width,
-          height: entry.contentRect.height,
-        });
-      }
-    });
-    observer.observe(parent);
-
-    return () => observer.disconnect();
+    return observeInnerSize(parent, setContainerDimensions);
   }, [withinPortal, element]);
 
   return {

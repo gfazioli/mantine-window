@@ -117,8 +117,7 @@ export function useMantineWindow(props: WindowBaseProps) {
     } else {
       state.bringToFront();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- state.bringToFront is a stable method
-  }, [isInGroup, groupCtx, windowId]);
+  }, [isInGroup, groupCtx, windowId, state.bringToFront]);
 
   const zIndex = isInGroup ? groupCtx.getZIndex(windowId) : state.zIndex;
 

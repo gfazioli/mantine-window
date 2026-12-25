@@ -15,13 +15,12 @@ export type WindowLayout = SingleWindowLayout | GroupLayout;
 /**
  * Strategy for assigning z-index when a window is brought to front.
  *
- * - `'increment'` (legacy): monotonically increase a counter. Simple and preserves
- *   history of activation order across mounts, but the counter can grow unbounded
- *   and eventually exceed modal/menu z-indexes. A `maxZIndex` cap is recommended
- *   when using this strategy.
+ * - `'increment'` (default): the focused window goes one above the highest beneath it.
+ *   The values grow with each change of window and can eventually exceed modal/menu
+ *   z-indexes. A `maxZIndex` cap is recommended when using this strategy.
  * - `'normalize'`: derive z-indexes from an ordered stack of window ids. The
- *   active window always gets the highest z-index and values stay compact
- *   (`initialZIndex .. initialZIndex + N - 1`). Recommended for long-running apps.
+ *   active window gets the highest among those with its `priority`, and values stay
+ *   compact (`initialZIndex .. initialZIndex + N - 1`). Recommended for long-running apps.
  */
 export type ZIndexStrategy = 'increment' | 'normalize';
 
@@ -107,10 +106,10 @@ export interface WindowGroupContextValue {
   /** Current stacking order (bottom to top). Read-only snapshot exposed for introspection. */
   stackOrder: string[];
 
-  /** Default `snap` of the windows in this group */
+  /** Default `snap` of the windows in this group. For the windows: not set on `groupRef` */
   snap?: boolean | WindowSnapOptions;
 
-  /** Default `zones` of the windows in this group */
+  /** Default `zones` of the windows in this group. For the windows: not set on `groupRef` */
   zones?: boolean | WindowZone[];
 
   /** The rectangles of the other visible windows, for a window to snap to */
