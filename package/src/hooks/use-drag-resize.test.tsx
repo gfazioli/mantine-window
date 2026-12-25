@@ -391,33 +391,16 @@ describe('useDragResize zones', () => {
     expect(api.size).toEqual({ width: 300, height: 200 });
   });
 
-  it('keeps an element of a container under the pointer when it gives the size back', () => {
-    // 800 × 600, with a border of 2px, 200px from the left of the screen and 300px from the top.
-    const parent = document.createElement('div');
-    parent.getBoundingClientRect = () => ({ left: 200, top: 300 }) as DOMRect;
-    for (const [key, value] of Object.entries({
-      clientWidth: 800,
-      clientHeight: 600,
-      clientLeft: 2,
-      clientTop: 2,
-    })) {
-      Object.defineProperty(parent, key, { value });
-    }
-    const offsetParent = jest
-      .spyOn(HTMLElement.prototype, 'offsetParent', 'get')
-      .mockReturnValue(parent);
-
-    const { getByTestId } = render(<Box {...box} boundary="parent" zones />);
-    drag(getByTestId('grip'), [350, 410], [205, 600]);
-    expect(api.size).toEqual({ width: 400, height: 600 });
-
-    // Pressed 200px along a bar of 400 and 10px down: half of the 300 it goes back to.
-    press(getByTestId('grip'), 402, 312);
-    move(502, 412);
-    expect(api.size).toEqual({ width: 300, height: 200 });
-    expect(api.position).toEqual({ x: 150, y: 100 });
-    fireEvent.mouseUp(document);
-    offsetParent.mockRestore();
+  it('keeps a size of the user made with the keyboard too', () => {
+    const { getByTestId } = render(<Box {...box} minWidth={300} minHeight={768} zones />);
+    drag(getByTestId('grip'), [150, 110], [2, 400]);
+    expect(api.size).toEqual({ width: 512, height: 768 });
+    // Home is the minimum: as wide as it was before the zone, and as tall as the zone.
+    fireEvent.keyDown(getByTestId('corner'), { key: 'Home' });
+    expect(api.size).toEqual({ width: 300, height: 768 });
+    act(() => api.setSize({ width: 512, height: 768 }));
+    drag(getByTestId('grip'), [100, 10], [200, 100]);
+    expect(api.size).toEqual({ width: 512, height: 768 });
   });
 
   it('takes no zone when they are turned off with the preview on', () => {
@@ -578,6 +561,141 @@ describe('useDragResize zones', () => {
     press(getByTestId('grip'), 150, 110);
     move(2, 400);
     expect(api.activeZone).toBeNull();
+    fireEvent.mouseUp(document);
+  });
+});
+
+describe('useDragResize in a container', () => {
+  const box = { defaultPosition: { x: 100, y: 100 }, defaultSize: { width: 300, height: 200 } };
+
+  // 800 × 600, with a border of 2px, 200px from the left of the screen and 300px from the top,
+  // and its content scrolled by 40px, and by 10px sideways.
+  const origin = { left: 200, top: 300 };
+  const parent = document.createElement('div');
+  parent.getBoundingClientRect = () => ({ ...origin }) as DOMRect;
+  for (const [key, value] of Object.entries({
+    clientWidth: 800,
+    clientHeight: 600,
+    clientLeft: 2,
+    clientTop: 2,
+  })) {
+    Object.defineProperty(parent, key, { value });
+  }
+  let offsetParent: jest.SpyInstance;
+
+  beforeEach(() => {
+    Object.assign(origin, { left: 200, top: 300 });
+    parent.scrollTop = 40;
+    parent.scrollLeft = 10;
+    offsetParent = jest.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockReturnValue(parent);
+  });
+  afterEach(() => offsetParent.mockRestore());
+
+  const move = (clientX: number, clientY: number) =>
+    fireEvent.mouseMove(document, { clientX, clientY });
+
+  it('takes the zone under the pointer, and stays under it when it gives the size back', () => {
+    const { getByTestId } = render(<Box {...box} boundary="parent" zones />);
+    drag(getByTestId('grip'), [350, 410], [205, 600]);
+    expect(api.size).toEqual({ width: 400, height: 600 });
+
+    // Pressed 200px along a bar of 400 and 10px down: half of the 300 it goes back to.
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 392, clientY: 272 });
+    move(492, 372);
+    expect(api.size).toEqual({ width: 300, height: 200 });
+    expect(api.position).toEqual({ x: 150, y: 100 });
+    fireEvent.mouseUp(document);
+
+    // The top edge of the content is 40px above the visible one.
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 402, clientY: 372 });
+    move(600, 266);
+    expect(api.activeZone?.id).toBe('fill');
+    fireEvent.mouseUp(document);
+  });
+
+  it('stays under the pointer when the page or the container scrolls during a drag', () => {
+    const { getByTestId } = render(<Box {...box} boundary="parent" />);
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 350, clientY: 410 });
+    move(360, 410);
+    expect(api.position).toEqual({ x: 110, y: 100 });
+    // At once, with the pointer still.
+    origin.top -= 80;
+    fireEvent.wheel(document);
+    fireEvent.scroll(document);
+    expect(api.position).toEqual({ x: 110, y: 180 });
+    parent.scrollTop += 30;
+    fireEvent.scroll(getByTestId('box'));
+    expect(api.position).toEqual({ x: 110, y: 210 });
+    move(362, 410);
+    expect(api.position).toEqual({ x: 112, y: 210 });
+    fireEvent.mouseUp(document);
+
+    origin.top -= 50;
+    fireEvent.wheel(document);
+    fireEvent.scroll(document);
+    expect(api.position).toEqual({ x: 112, y: 210 });
+  });
+
+  it('does not follow a scroll that is not of the wheel until the next move', () => {
+    const now = jest.spyOn(Date, 'now');
+    const { getByTestId } = render(<Box {...box} boundary="parent" />);
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 350, clientY: 410 });
+    move(360, 410);
+    fireEvent.wheel(document);
+    now.mockReturnValue(Date.now() + 5000);
+    parent.scrollTop -= 30;
+    fireEvent.scroll(document);
+    expect(api.position).toEqual({ x: 110, y: 100 });
+    move(361, 410);
+    expect(api.position).toEqual({ x: 111, y: 70 });
+    fireEvent.mouseUp(document);
+    now.mockRestore();
+  });
+
+  it('does not take a page that scrolls under a click for a drag', () => {
+    const { getByTestId } = render(<Box {...box} boundary="parent" zones />);
+    drag(getByTestId('grip'), [350, 410], [205, 600]);
+    expect(api.size).toEqual({ width: 400, height: 600 });
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 402, clientY: 272 });
+    origin.top -= 30;
+    move(403, 272);
+    fireEvent.mouseUp(document);
+    expect(api.size).toEqual({ width: 400, height: 600 });
+    expect(api.position).toEqual({ x: 0, y: 0 });
+  });
+
+  it('measures the point under the pointer from inside the border, scrolled both ways', () => {
+    const half = { width: '50%', height: '50%' };
+    const zones = [
+      { id: 'before', x: 0, y: 0, ...half },
+      { id: 'after', x: '50%', y: '50%', ...half },
+    ];
+    const { getByTestId } = render(<Box {...box} boundary="parent" zones={zones} />);
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 350, clientY: 410 });
+    // 200 + 2 - 10 + 400, and 300 + 2 - 40 + 300: the middle of the area.
+    move(591, 561);
+    expect(api.activeZone?.id).toBe('before');
+    move(593, 563);
+    expect(api.activeZone?.id).toBe('after');
+    fireEvent.mouseUp(document);
+  });
+
+  it('measures nothing while no gesture is on', () => {
+    render(<Box {...box} boundary="parent" zones snap />);
+    const measure = jest.spyOn(parent, 'getBoundingClientRect');
+    move(500, 500);
+    move(510, 500);
+    fireEvent.scroll(document);
+    expect(measure).not.toHaveBeenCalled();
+    measure.mockRestore();
+  });
+
+  it('keeps a resized edge under the pointer when the page scrolls', () => {
+    const { getByTestId } = render(<Box {...box} boundary="parent" />);
+    fireEvent.mouseDown(getByTestId('corner'), { clientX: 602, clientY: 562 });
+    origin.top -= 80;
+    move(612, 562);
+    expect(api.size).toEqual({ width: 310, height: 280 });
     fireEvent.mouseUp(document);
   });
 });

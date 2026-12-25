@@ -1,5 +1,5 @@
 import { shallowEqual } from '@mantine/hooks';
-import { useRef, useState, type RefObject } from 'react';
+import { useRef, useState } from 'react';
 import { findZone, type WindowActiveZone, type WindowZone } from '../lib/zones';
 
 type Size = { width: number; height: number };
@@ -10,14 +10,15 @@ export const DRAG_SLOP = 4;
 export interface UseWindowZonesOptions {
   /** `null` when there are none, or when dragging is locked to one axis. */
   zones: true | WindowZone[] | null;
-  withinPortal: boolean;
   /** Size of the boundary; `0` means not measured yet, so no zone. */
   area: Size;
-  elementRef: RefObject<HTMLElement | null>;
 }
 
-/** The zone under the pointer during a drag, and the size to give back when leaving one. */
-export function useWindowZones({ zones, withinPortal, area, elementRef }: UseWindowZonesOptions) {
+/**
+ * The zone under the pointer during a drag, and the size to give back when leaving one. The points
+ * are in the coordinates of the area.
+ */
+export function useWindowZones({ zones, area }: UseWindowZonesOptions) {
   const [activeZone, setActiveZone] = useState<WindowActiveZone | null>(null);
   const activeZoneRef = useRef<WindowActiveZone | null>(null);
 
@@ -42,38 +43,17 @@ export function useWindowZones({ zones, withinPortal, area, elementRef }: UseWin
     setActiveZone((prev) => (shallowEqual(prev, zone) ? prev : zone));
   };
 
-  /** Where on screen the element is positioned from, or `null` while it is not in a container. */
-  const getOrigin = () => {
-    if (withinPortal) {
-      return { x: 0, y: 0 };
-    }
-    const parent = elementRef.current?.offsetParent;
-    if (!parent) {
-      return null;
-    }
-    // From the padding edge of its parent, and it scrolls with it.
-    const rect = parent.getBoundingClientRect();
-    return {
-      x: rect.left + parent.clientLeft - parent.scrollLeft,
-      y: rect.top + parent.clientTop - parent.scrollTop,
-    };
-  };
+  const find = (x: number, y: number) =>
+    zones && area.width > 0 && area.height > 0 ? findZone(zones, { x, y }, area) : null;
 
-  const find = (clientX: number, clientY: number) => {
-    const origin = zones && area.width > 0 && area.height > 0 ? getOrigin() : null;
-    return zones && origin
-      ? findZone(zones, { x: clientX - origin.x, y: clientY - origin.y }, area)
-      : null;
-  };
-
-  const startZones = (clientX: number, clientY: number) => {
-    const found = find(clientX, clientY);
+  const startZones = (x: number, y: number) => {
+    const found = find(x, y);
     startZoneId.current = found?.hasTrigger ? found.zone.id : null;
   };
 
   /** `suspended`: the modifier is held, so the element moves freely. */
-  const moveZones = (clientX: number, clientY: number, suspended: boolean) => {
-    const zone = find(clientX, clientY)?.zone ?? null;
+  const moveZones = (x: number, y: number, suspended: boolean) => {
+    const zone = find(x, y)?.zone ?? null;
     // A window docked at the top is dragged by a title bar that sits in a trigger: moving it
     // sideways must not fill the area.
     if (zone?.id !== startZoneId.current) {
@@ -114,7 +94,6 @@ export function useWindowZones({ zones, withinPortal, area, elementRef }: UseWin
 
   return {
     activeZone: zones ? activeZone : null,
-    getOrigin,
     startZones,
     moveZones,
     endZones,

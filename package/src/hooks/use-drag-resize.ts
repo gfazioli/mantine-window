@@ -197,6 +197,9 @@ const DEFAULT_SIZE: WindowSize = { width: 400, height: 400 };
 const EMULATED_MOUSE_WINDOW_MS = 800;
 const EMULATED_MOUSE_DISTANCE_PX = 16;
 
+/** How long a scroll goes on after the last event of the wheel that started it. */
+const WHEEL_SCROLL_MS = 500;
+
 /** The touch with this identifier in a touch list, if it is there. */
 const findTouch = (list: TouchList, identifier: number) =>
   Array.from(list).find((touch) => touch.identifier === identifier);
@@ -336,6 +339,24 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     return { ...pos, width: el?.offsetWidth || sz.width, height: el?.offsetHeight || sz.height };
   }, []);
 
+  // The one place that turns the pointer's coordinates into the element's. At each move, not once
+  // per gesture: the page or the container may scroll in the meantime.
+  const toLocal = useCallback(
+    (clientX: number, clientY: number) => {
+      const parent = withinPortal ? null : elementRef.current?.offsetParent;
+      if (!parent) {
+        return { x: clientX, y: clientY };
+      }
+      // It is positioned from the padding edge of its parent, and scrolls with it.
+      const rect = parent.getBoundingClientRect();
+      return {
+        x: clientX - rect.left - parent.clientLeft + parent.scrollLeft,
+        y: clientY - rect.top - parent.clientTop + parent.scrollTop,
+      };
+    },
+    [withinPortal]
+  );
+
   // ─── Snapping and zones ─────────────────────────────────────────────
 
   const resolvedSnap = resolveSnap(snap);
@@ -350,27 +371,18 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
       targets: (targetsRef.current ??= (resolvedSnap.windows && snapTargets?.()) || []),
     };
 
-  const {
-    activeZone,
-    getOrigin,
-    startZones,
-    moveZones,
-    endZones,
-    takeRestoreSize,
-    forgetZoned,
-    fitZoned,
-  } = useWindowZones({
-    // A zone changes both coordinates, which a locked axis does not allow.
-    zones: (!axis && zones) || null,
-    withinPortal,
-    area: boundarySize,
-    elementRef,
-  });
+  const { activeZone, startZones, moveZones, endZones, takeRestoreSize, forgetZoned, fitZoned } =
+    useWindowZones({
+      // A zone changes both coordinates, which a locked axis does not allow.
+      zones: (!axis && zones) || null,
+      area: boundarySize,
+    });
 
   // ─── Pointer gestures ───────────────────────────────────────────────
 
-  // Where the pointer moved last in this gesture, for a modifier pressed while it is still.
-  const lastMoveRef = useRef<{ x: number; y: number } | null>(null);
+  // Where the pointer moved last in this gesture, for what happens while it is still: a modifier
+  // is pressed, something scrolls.
+  const lastMoveRef = useRef<{ clientX: number; clientY: number; free: boolean } | null>(null);
 
   const startGesture = () => {
     lastMoveRef.current = null;
@@ -404,14 +416,14 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     axis,
     keepInBounds,
     getRect,
-    getOrigin,
+    toLocal,
     waitsForSlop: Boolean(snap || zones),
     getSnapContext,
     takeRestoreSize,
     ...gestureSetters,
-    onDragStart: (clientX, clientY) => {
+    onDragStart: (x, y) => {
       startGesture();
-      startZones(clientX, clientY);
+      startZones(x, y);
       setIsDragging(true);
       callbacksRef.current.onDragStart?.();
     },
@@ -426,6 +438,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     positionPx: constraints.positionPx,
     sizePx: constraints.sizePx,
     constraintsPx: constraints.constraintsPx,
+    toLocal,
     getSnapContext,
     ...gestureSetters,
     onResizeStart: () => {
@@ -480,14 +493,14 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
       }
     };
 
-    const moveGesture = (x: number, y: number, free: boolean) => {
-      dragRef.current.handleDragMove(x, y, free);
+    const moveGesture = (clientX: number, clientY: number, free: boolean) => {
+      dragRef.current.handleDragMove(clientX, clientY, free);
 
       if (resizeRef.current.isResizing.current) {
-        resizeRef.current.handleResize(x, y, free);
+        resizeRef.current.handleResize(clientX, clientY, free);
       }
 
-      lastMoveRef.current = { x, y };
+      lastMoveRef.current = { clientX, clientY, free };
     };
 
     // Alt pressed or released with the pointer still counts at once, not from the next move.
@@ -496,7 +509,22 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
       if (e.key === 'Alt' && isActive && lastMoveRef.current) {
         // On Windows it would also open the browser's menu.
         e.preventDefault();
-        moveGesture(lastMoveRef.current.x, lastMoveRef.current.y, e.type === 'keydown');
+        moveGesture(lastMoveRef.current.clientX, lastMoveRef.current.clientY, e.type === 'keydown');
+      }
+    };
+
+    // Scrolled with the wheel, the pointer is over another point of the container and the element
+    // goes with it, at once. Only then: an element that makes its container scroll leaves less to
+    // scroll as it moves back, and following that scroll would move it again, on and on.
+    let wheelTime = -Infinity;
+    const handleWheel = () => {
+      wheelTime = Date.now();
+    };
+    const handleScroll = () => {
+      const isActive = dragRef.current.isDragging.current || resizeRef.current.isResizing.current;
+      if (isActive && lastMoveRef.current && Date.now() - wheelTime < WHEEL_SCROLL_MS) {
+        const { clientX, clientY, free } = lastMoveRef.current;
+        moveGesture(clientX, clientY, free);
       }
     };
 
@@ -558,6 +586,9 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     document.addEventListener('mouseup', handleMouseUp);
     document.addEventListener('keydown', handleAlt);
     document.addEventListener('keyup', handleAlt);
+    document.addEventListener('wheel', handleWheel, { capture: true, passive: true });
+    // Captured, because a scroll does not bubble from the container.
+    document.addEventListener('scroll', handleScroll, true);
     document.addEventListener('touchstart', handleTouchStart, { capture: true, passive: true });
     document.addEventListener('touchmove', handleTouchMove, { passive: false });
     document.addEventListener('touchend', handleTouchEnd);
@@ -568,6 +599,8 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
       document.removeEventListener('mouseup', handleMouseUp);
       document.removeEventListener('keydown', handleAlt);
       document.removeEventListener('keyup', handleAlt);
+      document.removeEventListener('wheel', handleWheel, true);
+      document.removeEventListener('scroll', handleScroll, true);
       document.removeEventListener('touchstart', handleTouchStart, { capture: true });
       document.removeEventListener('touchmove', handleTouchMove, {
         passive: false,
@@ -741,6 +774,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
         }
 
         callbacksRef.current.onResizeStart?.();
+        forgetZoned();
         setSize({ width: next.width, height: next.height });
         if (next.x !== geometry.x || next.y !== geometry.y) {
           setPosition({ x: next.x, y: next.y });

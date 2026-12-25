@@ -25,6 +25,8 @@ export interface UseWindowResizeOptions {
   positionPx: { x: number; y: number };
   sizePx: { width: number; height: number };
   constraintsPx: SizeConstraints;
+  /** From the pointer's coordinates to those of `positionPx`. */
+  toLocal: (clientX: number, clientY: number) => { x: number; y: number };
   /** What the moved edges stick to, or `null`. */
   getSnapContext: () => SnapContext | null;
   setPosition: (position: { x: number; y: number }) => void;
@@ -38,6 +40,7 @@ export function useWindowResize(options: UseWindowResizeOptions) {
     positionPx,
     sizePx,
     constraintsPx,
+    toLocal,
     getSnapContext,
     setPosition,
     setSize,
@@ -61,8 +64,9 @@ export function useWindowResize(options: UseWindowResizeOptions) {
   const handleResize = useCallback(
     /** `free`: the modifier is held, so the edges stick to nothing. */
     (clientX: number, clientY: number, free = false) => {
-      let deltaX = clientX - resizeStart.current.x;
-      let deltaY = clientY - resizeStart.current.y;
+      const pointer = toLocal(clientX, clientY);
+      let deltaX = pointer.x - resizeStart.current.x;
+      let deltaY = pointer.y - resizeStart.current.y;
 
       const snapContext = free ? null : getSnapContext();
       if (snapContext && resizeDirection.current) {
@@ -180,7 +184,7 @@ export function useWindowResize(options: UseWindowResizeOptions) {
       setSize({ width: newWidth, height: newHeight });
       setPosition({ x: newX, y: newY });
     },
-    [sizePx, constraintsPx, getSnapContext, setSize, setPosition]
+    [sizePx, constraintsPx, toLocal, getSnapContext, setSize, setPosition]
   );
 
   const createResizeHandlers = useCallback(
@@ -190,8 +194,7 @@ export function useWindowResize(options: UseWindowResizeOptions) {
         touchId.current = null;
         resizeDirection.current = direction;
         resizeStart.current = {
-          x: e.clientX,
-          y: e.clientY,
+          ...toLocal(e.clientX, e.clientY),
           width: sizePx.width,
           height: sizePx.height,
           posX: positionPx.x,
@@ -211,8 +214,7 @@ export function useWindowResize(options: UseWindowResizeOptions) {
         touchId.current = touch.identifier;
         resizeDirection.current = direction;
         resizeStart.current = {
-          x: touch.clientX,
-          y: touch.clientY,
+          ...toLocal(touch.clientX, touch.clientY),
           width: sizePx.width,
           height: sizePx.height,
           posX: positionPx.x,
@@ -225,7 +227,7 @@ export function useWindowResize(options: UseWindowResizeOptions) {
 
       return { onMouseDown, onTouchStart };
     },
-    [sizePx, positionPx]
+    [sizePx, positionPx, toLocal]
   );
 
   const resizeHandlers = useMemo(

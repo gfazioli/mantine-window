@@ -78,8 +78,8 @@ export interface UseWindowDragOptions {
   keepInBounds?: boolean;
   /** The dragged element as rendered, measured once per gesture for the bounds. */
   getRect: () => WindowRect;
-  /** Where on screen `positionPx` starts from, or `null` when it cannot be told. */
-  getOrigin: () => { x: number; y: number } | null;
+  /** From the pointer's coordinates to those of `positionPx`. */
+  toLocal: (clientX: number, clientY: number) => { x: number; y: number };
   /** Snaps or has zones: a click whose pointer slips must not move it off the place it took. */
   waitsForSlop: boolean;
   /** What the element sticks to while it is dragged, or `null`. */
@@ -91,9 +91,9 @@ export interface UseWindowDragOptions {
   } | null;
   setPosition: (position: { x: number; y: number }) => void;
   setSize: (size: { width: number; height: number }) => void;
-  onDragStart?: (clientX: number, clientY: number) => void;
+  onDragStart?: (x: number, y: number) => void;
   /** Called on each move, once the pointer has travelled far enough to mean it. */
-  onDragMove?: (clientX: number, clientY: number, free: boolean) => void;
+  onDragMove?: (x: number, y: number, free: boolean) => void;
   onDragEnd?: () => void;
 }
 
@@ -110,7 +110,7 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     axis,
     keepInBounds = false,
     getRect,
-    getOrigin,
+    toLocal,
     waitsForSlop,
     getSnapContext,
     takeRestoreSize,
@@ -129,8 +129,10 @@ export function useWindowDrag(options: UseWindowDragOptions) {
   const dragOrigin = useRef({ x: 0, y: 0 });
   // The element's rendered size for this gesture, which is what has to stay inside the bounds.
   const dragSize = useRef({ width: 0, height: 0 });
-  // Whether the pointer has travelled past DRAG_SLOP since it pressed.
+  // Whether the pointer has travelled past DRAG_SLOP since it pressed, and where that was: on the
+  // screen, as a page that scrolls under it is not a drag.
   const travelled = useRef(false);
+  const pressedAt = useRef({ clientX: 0, clientY: 0 });
   // The element's size for this gesture: a drag out of a zone gives the earlier one back.
   const gestureSize = useRef({ width: 0, height: 0 });
 
@@ -172,15 +174,17 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     (clientX: number, clientY: number, touch: number | null) => {
       isDragging.current = true;
       touchId.current = touch;
-      dragStart.current = { x: clientX - positionPx.x, y: clientY - positionPx.y };
+      const { x, y } = toLocal(clientX, clientY);
+      dragStart.current = { x: x - positionPx.x, y: y - positionPx.y };
       dragOrigin.current = { x: positionPx.x, y: positionPx.y };
       travelled.current = false;
+      pressedAt.current = { clientX, clientY };
       gestureSize.current = sizePx;
       dragSize.current = getRect();
       document.body.style.userSelect = 'none';
-      onDragStartRef.current?.(clientX, clientY);
+      onDragStartRef.current?.(x, y);
     },
-    [positionPx, sizePx, getRect]
+    [positionPx, sizePx, getRect, toLocal]
   );
 
   const handleMouseDownDrag = useCallback(
@@ -232,14 +236,11 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     }
 
     const zoned = gestureSize.current;
-    const origin = getOrigin() ?? { x: 0, y: 0 };
-    // Where it was pressed, from its own corner.
-    const grabX = dragStart.current.x - origin.x;
-    const grabY = dragStart.current.y - origin.y;
+    const grab = dragStart.current;
     // As far along the title bar as it was pressed; and as far down, unless that is now outside.
     dragStart.current = {
-      x: origin.x + (grabX * size.width) / zoned.width,
-      y: origin.y + (grabY <= size.height ? grabY : (grabY * size.height) / zoned.height),
+      x: (grab.x * size.width) / zoned.width,
+      y: grab.y <= size.height ? grab.y : (grab.y * size.height) / zoned.height,
     };
 
     // A collapsed element is as tall as its header, whatever its size.
@@ -259,9 +260,8 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     }
 
     if (!travelled.current) {
-      const { x, y } = dragOrigin.current;
-      const travelX = clientX - dragStart.current.x - x;
-      const travelY = clientY - dragStart.current.y - y;
+      const travelX = clientX - pressedAt.current.clientX;
+      const travelY = clientY - pressedAt.current.clientY;
       travelled.current = Math.hypot(travelX, travelY) >= DRAG_SLOP;
       if (travelled.current) {
         restoreSize();
@@ -270,7 +270,8 @@ export function useWindowDrag(options: UseWindowDragOptions) {
       }
     }
 
-    let next = applyBounds(clientX - dragStart.current.x, clientY - dragStart.current.y);
+    const pointer = toLocal(clientX, clientY);
+    let next = applyBounds(pointer.x - dragStart.current.x, pointer.y - dragStart.current.y);
 
     const snapContext = free ? null : getSnapContext();
     if (snapContext) {
@@ -284,7 +285,7 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     });
 
     if (travelled.current) {
-      onDragMove?.(clientX, clientY, free);
+      onDragMove?.(pointer.x, pointer.y, free);
     }
   };
 
