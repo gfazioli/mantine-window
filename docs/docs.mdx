@@ -78,6 +78,16 @@ export const Cap = ({ title, note }) => (
       <Table.Td ta="center"><No /></Table.Td>
     </Table.Tr>
     <Table.Tr>
+      <Table.Td><Cap title="Snapping" note="snap makes the edges stick to the boundary, to the other windows of a group or to a grid, while dragging and resizing — Alt moves freely" /></Table.Td>
+      <Table.Td ta="center"><Yes /></Table.Td>
+      <Table.Td ta="center"><No /></Table.Td>
+    </Table.Tr>
+    <Table.Tr>
+      <Table.Td><Cap title="Drop zones" note="zones fills a half, a quarter or the whole area when the window is dropped on an edge or a corner, or a layout of your own, with a preview — dragging away gives the size back" /></Table.Td>
+      <Table.Td ta="center"><Yes /></Table.Td>
+      <Table.Td ta="center"><No /></Table.Td>
+    </Table.Tr>
+    <Table.Tr>
       <Table.Td><Cap title="Interactive content left alone" note="A press on an input, a button, a link or a data-no-window-drag region never starts a drag — core drags from the whole window unless you narrow it with dragHandleSelector / excludeDragHandleSelector" /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><No /></Table.Td>
@@ -89,6 +99,11 @@ export const Cap = ({ title, note }) => (
     </Table.Tr>
     <Table.Tr>
       <Table.Td><Cap title="Stacking and layouts" note="Click to bring a window to the front; Window.Group adds snap, fill, columns, rows and tile layouts, collapse / close all, and z-index strategies" /></Table.Td>
+      <Table.Td ta="center"><Yes /></Table.Td>
+      <Table.Td ta="center"><No /></Table.Td>
+    </Table.Tr>
+    <Table.Tr>
+      <Table.Td><Cap title="Stacking priority" note="priority keeps a window above the others whichever is focused; a group also has sendToBack, activeWindow and data-active" /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><No /></Table.Td>
     </Table.Tr>
@@ -271,6 +286,61 @@ Only the user's drag is locked. A controlled `x` / `y`, the layouts of the tools
 
 <Demo data={demos.axis} />
 
+## Snapping
+
+Set `snap` to make the edges of a window stick while the user drags or resizes it with the pointer. Within `threshold` pixels (default `8`) an edge jumps onto the line it is next to:
+
+- the edges of the viewport or of the container, and `dragBounds`;
+- inside a `Window.Group`, the edges of the other open windows, both aligned (left to left) and side by side (right to left).
+
+It is off by default. Pass an object to choose:
+
+- `edges` and `windows` (both `true`): turn each kind of line off;
+- `threshold`: the distance, in pixels;
+- `grid`: a step in pixels, or `[horizontal, vertical]` steps. The position rounds to it, and so does the edge you resize. An edge or a window within the threshold still wins; the min and max sizes always do.
+
+`snap` on `Window.Group` is the default of its windows, and each window can set its own or `snap={false}`. Hold Alt (Option on a Mac) during the gesture to move freely, and release it to snap again. A locked `axis` is never moved by snapping, and [keyboard resizing](#keyboard-resizing) keeps its own steps: set `resizeStep` to the grid if you want the same.
+
+Windows outside a group do not know about each other, so they snap only to edges and to the grid.
+
+<Demo data={demos.snap} />
+
+## Drop Zones
+
+Set `zones` to resize a window by dropping it, as desktop systems do. While the user drags, a preview shows the zone under the pointer; on drop the window takes its place and size, and `onZoneDrop` receives its id.
+
+`zones` alone gives you the zones of the edges:
+
+- the left and right edges: that half (`'left'`, `'right'`);
+- the corners: that quarter (`'top-left'`, `'top-right'`, `'bottom-left'`, `'bottom-right'`);
+- the top edge: the whole area (`'fill'`).
+
+What counts is the pointer, not the window, so a large window does not trigger them by accident. A drag that starts inside a trigger, such as moving a window docked at the top along the top edge, has to leave it first.
+
+Dragging a window out of its zone gives it back the size it had before, under the pointer. If the user resized it in the meantime, it keeps the new size. With `persistState` only the resulting position and size are saved, not the zone.
+
+<Demo data={demos.zones} />
+
+### Custom Zones
+
+Pass an array for a layout of your own. Each zone has an `id`, a rectangle in any [unit](#unit-types), and an optional `trigger`, a second rectangle where the pointer has to go. Without a `trigger` the zone answers over its whole rectangle. Where zones overlap, the first one listed wins.
+
+```tsx
+<Window.Group
+  zones={[
+    { id: 'side', x: 0, y: 0, width: '30%', height: '100%' },
+    // Only when the pointer is within 24px of the top.
+    { id: 'main', x: '30%', y: 0, width: '70%', height: '100%', trigger: { x: '30%', y: 0, width: '70%', height: 24 } },
+  ]}
+>
+```
+
+`zones` on `Window.Group` is the default of its windows; `zones={false}` takes one out. Hold Alt (Option) to drop a window without a zone. Zones are off while `axis` locks the drag, and they win over `snap` while the pointer is in one. Like the layouts of the tools menu, a zone is applied as given: it can make a window smaller than its `minWidth`.
+
+Style the preview with the `zonePreview` selector of the [Styles API](?t=styles-api). It is rendered next to the window, not inside it, so what you set on `root` does not reach it: use the `radius` prop, or `classNames.zonePreview`.
+
+<Demo data={demos.customZones} />
+
 ## Touch Screens and Small Boundaries
 
 On a phone or a tablet, a window behaves as a finger expects:
@@ -447,12 +517,26 @@ Windows inside a `Window.Group` can be rendered dynamically from an array — fo
 Both `Window.Group` and stand-alone `Window` expose z-index configuration via three props:
 
 - **`initialZIndex`** — starting value for the stacking context. Defaults to `200` when `withinPortal` is `true`, `1` otherwise.
-- **`maxZIndex`** — upper bound. When the counter would exceed this value it wraps back to `initialZIndex`, preventing unbounded escalation above modals or menus.
+- **`maxZIndex`** — upper bound. When a window would exceed this value, all of them are numbered again from `initialZIndex` in the same order, preventing unbounded escalation above modals or menus.
 - **`zIndexStrategy`** (`Window.Group` only) — how z-indexes are assigned when a window is focused or registered:
   - `'increment'` (default): a counter monotonically increases. Preserves legacy behavior. Combine with `maxZIndex` to keep values bounded.
   - `'normalize'`: z-indexes are derived from the stacking order and always stay within `initialZIndex .. initialZIndex + N - 1`. Recommended for long-running applications or when Mantine modals and menus are used alongside.
 
 <Demo data={demos.zIndexStrategy} />
+
+### Stacking Priority
+
+By default the last window focused is on top. Give a window a `priority` to keep it above the others whichever is focused: a tool palette, an inspector, a chat. Windows are ordered by priority first, then by focus among those with the same one. The default is `0`, and a negative priority keeps a window below the rest.
+
+It works in a `Window.Group`, with both strategies, and between stand-alone windows. `maxZIndex` still holds.
+
+The group also knows which window is in use:
+
+- `groupRef.current.activeWindow` is the id of the open window focused last, even when one with a higher priority is painted above it, or `null` when none is open;
+- that window has `data-active` on its root, so you can dim the others, as in the demo;
+- `groupRef.current.sendToBack(id)` moves a window behind the others with its priority.
+
+<Demo data={demos.priority} />
 
 ## Headless Hook
 
@@ -490,8 +574,10 @@ The hook computes, and you render: put `position` on `left` / `top` and `size` o
 - `dragBounds`: a narrower rectangle for the position, in the same units.
 - `axis`: `'x'` or `'y'`, to lock dragging to one direction.
 - `keepInBounds`: keeps the element inside the boundary. It moves back inside, and shrinks to fit, when the boundary is measured or changes size; `dragBounds` can only narrow the boundary; a pointer resize stops at the viewport edge. `true` by default.
+- `snap`: the same as the [Snapping](#snapping) of `Window`. For other elements to stick to, pass `snapTargets`, a function that returns their rectangles (`{ x, y, width, height }`) in pixels of the boundary. It is called once per gesture, when the element first moves.
+- `zones`: the same as the [Drop Zones](#drop-zones) of `Window`.
 - `resizeStep` and `resizeShiftStep`: the keyboard steps, `10` and `50` pixels by default.
-- `onPositionChange` and `onSizeChange`, with pixel values, and `onDragStart`, `onDragEnd`, `onResizeStart` and `onResizeEnd`, at the edges of each gesture.
+- `onPositionChange` and `onSizeChange`, with pixel values, `onDragStart`, `onDragEnd`, `onResizeStart` and `onResizeEnd`, at the edges of each gesture, and `onZoneDrop`, with the id of the zone.
 
 **Returns.**
 
@@ -499,6 +585,8 @@ The hook computes, and you render: put `position` on `left` / `top` and `size` o
 - `position` and `size`: the current values, in pixels.
 - `setPosition` and `setSize`: move or resize it from code, in pixels.
 - `isDragging` and `isResizing`: `true` while a pointer gesture runs.
+- `activeZone`: the zone the element would take if it were dropped now, with its `id` and its rectangle in pixels, or `null`. Render your own preview from it.
+- `getRect()`: the rectangle the element takes on screen, in pixels of the boundary. It is what the `snapTargets` of another element need.
 - `boundarySize`: the size of the viewport or of the parent, `0` until it has been measured.
 - `getDragHandleProps()`: spread it on the area that starts a drag. A press on an input, a button, a link or a `data-no-window-drag` region never starts one, as in `Window`.
 - `getResizeHandleProps(direction, options)`: spread it on a resize handle for `'top'`, `'right'`, `'bottom'`, `'left'` or a corner such as `'bottomRight'`. Pass `{ keyboard: true, label }` to one handle to make it the focusable `separator` described in [Keyboard Resizing](#keyboard-resizing).

@@ -10,9 +10,28 @@ paths:
 `Window` is built on the public headless hook, so the hook and the component cannot drift apart:
 - `use-mantine-window`: the orchestrator; resolves responsive props, owns `use-window-state`, the `Window.Group` wiring and the single-window layouts; feeds `use-drag-resize` in controlled mode.
 - `use-drag-resize` (**public** `useDragResize`): element ref, controlled/uncontrolled position and size in any unit, boundary tracking, drag, pointer and keyboard resize, the document listeners, prop getters.
-- `use-window-drag`: mouse/touch drag, the interactive-target bail-out, the `axis` lock; measures the element once per gesture for the bounds.
+- `use-window-drag`: mouse/touch drag, the interactive-target bail-out, the `axis` lock; measures the element once per gesture (`getRect`) for the bounds.
+- `use-window-zones`: the zone under the pointer, the trigger a drag started in, the size to give back.
 - `use-window-resize`: pointer resize in all 8 directions. `use-window-state`: visibility, collapse, z-index, localStorage persistence. `use-window-dimensions`: viewport size and the offset parent's size (`0` until measured; jsdom never has an offset parent). `use-window-constraints`: position, size, min/max and drag bounds to px.
+- During a gesture the hooks move the element through `gestureSetters` (`use-drag-resize`), which drop a call that puts it where it already is: with a grid most moves do.
 - `bringToFront` runs from `Window`'s `onDragStart` / `onResizeStart` wrappers, not inside the gesture hooks.
+
+## Snapping and drop zones (issues #59, #60)
+
+- `lib/snap.ts` and `lib/zones.ts` are pure: lines, distances, rectangles. The hooks pass them the boundary, the `dragBounds` and the other windows' `getRect()`, read once per gesture when it first moves.
+- **Order**: the drag limits first, then snapping, which ignores a line the limits would pull the window away from. On a resize the pointer's travel is snapped first and the min/max sizes are applied to it, so they win. A line within the threshold beats the grid; a zone beats both on drop.
+- **Alt** is read from each move event, so pressing it with a still pointer does nothing until the next move.
+- `DRAG_SLOP` (4px): a press is a drag, for a zone and for the size to give back, only past it. A click on a docked window's title bar must not undock it.
+- A drag that starts inside a trigger ignores that zone until the pointer leaves it: a window docked at the top has its title bar in the trigger of `fill`.
+- The size to give back lasts for as long as the element keeps the size its zone gave it (`fitZoned` follows a boundary that shrinks it); any other resize makes the size the user's.
+- A touch the system takes over (`touchcancel`, a finger that vanished, an unmount) ends the drag without dropping in the zone.
+- The preview is a sibling rendered before the root, not a child: the root clips. It keeps one key, so going from a zone to another glides.
+
+## Stacking (issue #62)
+
+`lib/stacking.ts` is shared by `Window.Group` (state) and stand-alone windows (`lib/standalone-stack.ts`, one stack per page for portal windows and one for contained ones). Items are in focus order; the paint order is that list sorted by `priority`, stably. A focus raises only what has to be raised, so clicking the window already on top changes nothing. Past `maxZIndex` everything is renumbered from `initialZIndex` in the same order. Closed stand-alone windows leave the stack, or they would use up the values under `maxZIndex`.
+
+`activeWindow` is the open window focused last, not the one painted on top.
 
 ## Keyboard resizing
 

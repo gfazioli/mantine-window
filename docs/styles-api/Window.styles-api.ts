@@ -19,6 +19,8 @@ export const WindowStylesApi: StylesApiData<WindowFactory> = {
     resizeHandleBottom: 'Resize handle at bottom side',
     resizeHandleLeft: 'Resize handle at left side',
     resizeHandleRight: 'Resize handle at right side',
+    zonePreview:
+      'Preview of the zone under the pointer during a drag. Rendered next to the root, not inside it',
   },
 
   vars: {
@@ -42,9 +44,23 @@ export const WindowStylesApi: StylesApiData<WindowFactory> = {
     resizeHandleBottom: {},
     resizeHandleLeft: {},
     resizeHandleRight: {},
+    zonePreview: {
+      '--window-radius': 'Border radius of the preview, from the `radius` prop',
+      '--window-zone-color': 'Color the fill and the border of the preview are mixed from',
+    },
   },
 
   modifiers: [
+    {
+      modifier: 'data-active',
+      selector: 'root',
+      condition: 'The window is the active one of its `Window.Group`',
+    },
+    {
+      modifier: 'data-zone',
+      selector: 'zonePreview',
+      condition: 'Id of the zone under the pointer',
+    },
     {
       modifier: 'data-controls-position',
       selector: 'header',
