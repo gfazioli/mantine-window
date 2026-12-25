@@ -298,8 +298,8 @@ export interface WindowBaseProps {
 
   /**
    * Stacking priority: windows with a higher one stay above the others, whichever is focused,
-   * and focus decides among those with the same. Works in a `Window.Group` and between
-   * stand-alone windows. Default: 0
+   * and focus decides among those with the same. Works in a `Window.Group`, and between
+   * stand-alone windows with the same `withinPortal`. Default: 0
    */
   priority?: number;
 
@@ -539,7 +539,8 @@ export const Window = factory<WindowFactory>((_props) => {
   const root = (
     <Box
       ref={mergedRef}
-      onClick={bringToFront}
+      // On the way down, so what the click does inside the window, such as `sendToBack`, wins.
+      onClickCapture={bringToFront}
       mod={[
         {
           'data-with-border': withBorder,

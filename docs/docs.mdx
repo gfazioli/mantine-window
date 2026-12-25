@@ -317,7 +317,7 @@ Set `zones` to resize a window by dropping it, as desktop systems do. While the 
 
 What counts is the pointer, not the window, so a large window does not trigger them by accident. A drag that starts inside a trigger, such as moving a window docked at the top along the top edge, has to leave it first.
 
-Dragging a window out of its zone gives it back the size it had before, under the pointer. If the user resized it in the meantime, it keeps the new size. With `persistState` only the resulting position and size are saved, not the zone.
+Dragging a window out of its zone gives it back the size it had before, under the pointer. If the user resized it in the meantime, it keeps the new size. With `persistState` only the resulting position and size are saved, not the zone. In a container that scrolls, the zones are those of its area before any scrolling, like the limits of the drag.
 
 <Demo data={demos.zones} />
 
@@ -519,7 +519,7 @@ Both `Window.Group` and stand-alone `Window` expose z-index configuration via th
 - **`initialZIndex`** — starting value for the stacking context. Defaults to `200` when `withinPortal` is `true`, `1` otherwise.
 - **`maxZIndex`** — upper bound. When a window would exceed this value, all of them are numbered again from `initialZIndex` in the same order, preventing unbounded escalation above modals or menus.
 - **`zIndexStrategy`** (`Window.Group` only) — how z-indexes are assigned when a window is focused or registered:
-  - `'increment'` (default): a counter monotonically increases. Preserves legacy behavior. Combine with `maxZIndex` to keep values bounded.
+  - `'increment'` (default): the focused window goes one above the highest beneath it, so the values grow. Combine with `maxZIndex` to keep them bounded.
   - `'normalize'`: z-indexes are derived from the stacking order and always stay within `initialZIndex .. initialZIndex + N - 1`. Recommended for long-running applications or when Mantine modals and menus are used alongside.
 
 <Demo data={demos.zIndexStrategy} />
@@ -528,7 +528,7 @@ Both `Window.Group` and stand-alone `Window` expose z-index configuration via th
 
 By default the last window focused is on top. Give a window a `priority` to keep it above the others whichever is focused: a tool palette, an inspector, a chat. Windows are ordered by priority first, then by focus among those with the same one. The default is `0`, and a negative priority keeps a window below the rest.
 
-It works in a `Window.Group`, with both strategies, and between stand-alone windows. `maxZIndex` still holds.
+It works in a `Window.Group`, with both strategies, and between stand-alone windows with the same `withinPortal`: those in the viewport and those in a container are two separate stacks. `maxZIndex` still holds. To keep a window on top use `priority`, not a high `initialZIndex`: that one is only where a window starts from.
 
 The group also knows which window is in use:
 

@@ -7,9 +7,6 @@ type Size = { width: number; height: number };
 /** How far the pointer travels before a press counts as a drag, for a zone and for leaving one. */
 export const DRAG_SLOP = 4;
 
-const isSameSize = (a: Size, b: Size) =>
-  Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1;
-
 export interface UseWindowZonesOptions {
   /** `null` when there are none, or when dragging is locked to one axis. */
   zones: true | WindowZone[] | null;
@@ -30,6 +27,14 @@ export function useWindowZones({ zones, withinPortal, area, elementRef }: UseWin
   // The size a zone gave the element, and the one it had before. It lasts for as long as the
   // element keeps the first: a resize makes the size the user's again.
   const zoned = useRef<{ size: Size; restore: Size } | null>(null);
+
+  /** A side may have kept its size in the zone: a controlled `width` or `height` does. */
+  const isZoned = (size: Size) => {
+    const sizes = zoned.current ? [zoned.current.size, zoned.current.restore] : [];
+    return (['width', 'height'] as const).every((side) =>
+      sizes.some((other) => Math.abs(size[side] - other[side]) < 1)
+    );
+  };
 
   const activate = (zone: WindowActiveZone | null) => {
     activeZoneRef.current = zone;
@@ -87,15 +92,19 @@ export function useWindowZones({ zones, withinPortal, area, elementRef }: UseWin
     return zone;
   };
 
-  const getRestoreSize = (size: Size): Size | null =>
-    zones && zoned.current && isSameSize(zoned.current.size, size) ? zoned.current.restore : null;
+  /** The size to give back to an element dragged out of its zone, once: then it is the user's. */
+  const takeRestoreSize = (size: Size): Size | null => {
+    const restore = zones && isZoned(size) && zoned.current?.restore;
+    zoned.current = null;
+    return restore || null;
+  };
 
   /** The boundary shrank the element: it is still in its zone. */
   const fitZoned = (from: Size, to: Size) => {
-    if (zoned.current && isSameSize(zoned.current.size, from)) {
+    if (zoned.current && isZoned(from)) {
       zoned.current = { ...zoned.current, size: to };
     }
   };
 
-  return { activeZone, startZones, moveZones, endZones, getRestoreSize, fitZoned };
+  return { activeZone, startZones, moveZones, endZones, takeRestoreSize, fitZoned };
 }

@@ -1,5 +1,5 @@
 import { Box, factory, Factory, useProps, type BoxProps } from '@mantine/core';
-import { useResizeObserver } from '@mantine/hooks';
+import { useMergedRef } from '@mantine/hooks';
 import React, {
   useCallback,
   useEffect,
@@ -9,6 +9,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { observeInnerSize } from './lib/observe-inner-size';
 import type { WindowSnapOptions } from './lib/snap';
 import {
   bringToFront as focusInStack,
@@ -59,8 +60,8 @@ export interface WindowGroupProps extends BoxProps {
   /**
    * How z-indexes are assigned when a window is focused or registered.
    *
-   * - `'increment'` (default): a counter monotonically increases. Preserves legacy
-   *   behavior. Can exceed modal z-indexes unless `maxZIndex` is set.
+   * - `'increment'` (default): the focused window goes one above the highest beneath it, so
+   *   the values grow. Can exceed modal z-indexes unless `maxZIndex` is set.
    * - `'normalize'`: z-indexes are derived from the stacking order. Values always
    *   stay within `initialZIndex .. initialZIndex + N - 1`. Recommended for
    *   long-running applications or when Mantine modals/menus are used alongside.
@@ -117,6 +118,7 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
     onLayoutChange,
     children,
     style,
+    ref,
     ...others
   } = props;
 
@@ -136,9 +138,17 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
   const activeWindow = items.filter((item) => item.isVisible).pop()?.id ?? null;
 
   // Container dimensions for layout calculations
-  const [containerRef, containerRect] = useResizeObserver();
-  const containerWidth = containerRect.width || 0;
-  const containerHeight = containerRect.height || 0;
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const containerRef = useMergedRef(setContainer, ref);
+  const [{ width: containerWidth, height: containerHeight }, setContainerSize] = useState({
+    width: 0,
+    height: 0,
+  });
+
+  useEffect(
+    () => (container ? observeInnerSize(container, setContainerSize) : undefined),
+    [container]
+  );
 
   const onLayoutChangeRef = useRef(onLayoutChange);
   onLayoutChangeRef.current = onLayoutChange;
@@ -373,7 +383,7 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
 
   // ─── Context value ──────────────────────────────────────────────────
 
-  const contextValue: WindowGroupContextValue = useMemo(
+  const api: WindowGroupContextValue = useMemo(
     () => ({
       groupId,
       withinPortal,
@@ -392,8 +402,6 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
       getWindowIds,
       stackOrder,
       activeWindow,
-      snap,
-      zones,
       getSnapTargets,
       showToolsButton,
     }),
@@ -415,15 +423,16 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
       getWindowIds,
       stackOrder,
       activeWindow,
-      snap,
-      zones,
       getSnapTargets,
       showToolsButton,
     ]
   );
 
-  // Expose group API via groupRef for external control
-  useImperativeHandle(groupRef, () => contextValue, [contextValue]);
+  // Expose group API via groupRef for external control. Without `snap` and `zones`: written inline
+  // they are new on every render, and a new handle each time would loop with `groupRef={setApi}`.
+  useImperativeHandle(groupRef, () => api, [api]);
+
+  const contextValue = useMemo(() => ({ ...api, snap, zones }), [api, snap, zones]);
 
   const mergedStyle = {
     position: 'relative' as const,

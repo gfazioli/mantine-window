@@ -1448,7 +1448,9 @@ describe('Window.Group', () => {
 
     rerender(ui(true));
     expect([a.style.zIndex, b.style.zIndex]).toEqual(['200', '200']);
+    // And it is raised there, not in the place it came from.
     fireEvent.click(a);
+    expect([a.style.zIndex, b.style.zIndex]).toEqual(['201', '200']);
     rerender(ui(false));
     expect([a.style.zIndex, b.style.zIndex]).toEqual(['1', '1']);
   });
@@ -1473,6 +1475,60 @@ describe('Window.Group', () => {
       expect(zIndexOf('Palette')).toBeGreaterThan(zIndexOf('Doc 2'));
     }
     expect(zIndexOf('Doc 1')).toBeGreaterThan(zIndexOf('Doc 2'));
+  });
+
+  it('sends a window to the back from a button inside it', () => {
+    const groupRef = createRef<WindowGroupContextValue>();
+    renderWithMantine(
+      <Window.Group groupRef={groupRef}>
+        <Window id="a" opened title="A" />
+        <Window id="b" opened title="B">
+          <button type="button" onClick={() => groupRef.current?.sendToBack('b')}>
+            back
+          </button>
+        </Window>
+      </Window.Group>
+    );
+    fireEvent.click(screen.getByText('back'));
+    expect(groupRef.current?.stackOrder).toEqual(['b', 'a']);
+    expect(zIndexOf('A')).toBeGreaterThan(zIndexOf('B'));
+  });
+
+  it('keeps one groupRef handle through renders, with snap and zones written inline', () => {
+    function Taskbar() {
+      const [api, setApi] = useState<WindowGroupContextValue | null>(null);
+      return (
+        <>
+          <span data-testid="active">{api?.activeWindow}</span>
+          <Window.Group groupRef={setApi} snap={{ grid: 20 }} zones={[]}>
+            <Window id="a" opened title="A" />
+            <Window id="b" opened title="B" />
+          </Window.Group>
+        </>
+      );
+    }
+    renderWithMantine(<Taskbar />);
+    expect(screen.getByTestId('active').textContent).toBe('b');
+    fireEvent.click(screen.getByRole('dialog', { name: 'A' }));
+    expect(screen.getByTestId('active').textContent).toBe('a');
+  });
+
+  it('measures the group and gives its element to a ref, both at once', () => {
+    const width = jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const ref = createRef<HTMLDivElement>();
+    const groupRef = createRef<WindowGroupContextValue>();
+    renderWithMantine(
+      <Window.Group ref={ref} groupRef={groupRef}>
+        <Window id="a" opened title="A" />
+      </Window.Group>
+    );
+    expect(ref.current?.contains(screen.getByRole('dialog', { name: 'A' }))).toBe(true);
+    expect([groupRef.current?.containerWidth, groupRef.current?.containerHeight]).toEqual([
+      800, 600,
+    ]);
+    width.mockRestore();
+    height.mockRestore();
   });
 
   it('follows a priority that changes inside a group', () => {
