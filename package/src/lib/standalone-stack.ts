@@ -1,4 +1,10 @@
-import { bringToFront, placeInStack, removeFromStack, type StackItem } from './stacking';
+import {
+  bringToFront,
+  placeInStack,
+  removeFromStack,
+  updateInStack,
+  type StackItem,
+} from './stacking';
 
 /**
  * The open windows that are in no `Window.Group`, for each scope: they do not know about each
@@ -23,6 +29,11 @@ export function addStandalone(scope: StandaloneScope, item: StandaloneItem): () 
   return () => {
     stacks[scope] = removeFromStack(stacks[scope], item.id);
   };
+}
+
+/** A new priority is not a focus: the window keeps its place among those focused before and after. */
+export function setStandalonePriority(scope: StandaloneScope, id: string, priority: number) {
+  commit(scope, updateInStack(stacks[scope], id, { priority }));
 }
 
 export function focusStandalone(scope: StandaloneScope, id: string) {

@@ -298,6 +298,17 @@ describe('useDragResize snapping', () => {
     fireEvent.mouseUp(document);
   });
 
+  it('goes back to where it sticks after a setPosition in the middle of the drag', () => {
+    const { getByTestId } = render(<Box {...box} snap={{ grid: 50 }} />);
+    fireEvent.mouseDown(getByTestId('grip'), { clientX: 150, clientY: 110 });
+    fireEvent.mouseMove(document, { clientX: 248, clientY: 110 });
+    expect(api.position.x).toBe(200);
+    act(() => api.setPosition({ x: 300, y: 100 }));
+    fireEvent.mouseMove(document, { clientX: 249, clientY: 110 });
+    expect(api.position.x).toBe(200);
+    fireEvent.mouseUp(document);
+  });
+
   it('gives its rectangle for the snapTargets of another element', () => {
     const { getByTestId } = render(<Box {...box} />);
     expect(api.getRect()).toEqual({ x: 100, y: 100, width: 300, height: 200 });
@@ -378,6 +389,59 @@ describe('useDragResize zones', () => {
     fireEvent.mouseUp(document);
     expect(onZoneDrop).not.toHaveBeenCalled();
     expect(api.size).toEqual({ width: 300, height: 200 });
+  });
+
+  it('keeps an element of a container under the pointer when it gives the size back', () => {
+    // 800 × 600, with a border of 2px, 200px from the left of the screen and 300px from the top.
+    const parent = document.createElement('div');
+    parent.getBoundingClientRect = () => ({ left: 200, top: 300 }) as DOMRect;
+    for (const [key, value] of Object.entries({
+      clientWidth: 800,
+      clientHeight: 600,
+      clientLeft: 2,
+      clientTop: 2,
+    })) {
+      Object.defineProperty(parent, key, { value });
+    }
+    const offsetParent = jest
+      .spyOn(HTMLElement.prototype, 'offsetParent', 'get')
+      .mockReturnValue(parent);
+
+    const { getByTestId } = render(<Box {...box} boundary="parent" zones />);
+    drag(getByTestId('grip'), [350, 410], [205, 600]);
+    expect(api.size).toEqual({ width: 400, height: 600 });
+
+    // Pressed 200px along a bar of 400 and 10px down: half of the 300 it goes back to.
+    press(getByTestId('grip'), 402, 312);
+    move(502, 412);
+    expect(api.size).toEqual({ width: 300, height: 200 });
+    expect(api.position).toEqual({ x: 150, y: 100 });
+    fireEvent.mouseUp(document);
+    offsetParent.mockRestore();
+  });
+
+  it('takes no zone when they are turned off with the preview on', () => {
+    const onZoneDrop = jest.fn();
+    const ui = (zones: boolean) => <Box {...box} zones={zones} onZoneDrop={onZoneDrop} />;
+    const { getByTestId, rerender } = render(ui(true));
+    press(getByTestId('grip'), 150, 110);
+    move(2, 400);
+    expect(api.activeZone?.id).toBe('left');
+    rerender(ui(false));
+    expect(api.activeZone).toBeNull();
+    fireEvent.mouseUp(document);
+    expect(onZoneDrop).not.toHaveBeenCalled();
+    expect(api.size).toEqual({ width: 300, height: 200 });
+  });
+
+  it('keeps a size of the user, even with one side back to what it was before the zone', () => {
+    const { getByTestId } = render(<Box {...box} zones />);
+    drag(getByTestId('grip'), [150, 110], [2, 400]);
+    expect(api.size).toEqual({ width: 512, height: 768 });
+    drag(getByTestId('corner'), [512, 768], [512, 200]);
+    expect(api.size).toEqual({ width: 512, height: 200 });
+    drag(getByTestId('grip'), [100, 10], [200, 100]);
+    expect(api.size).toEqual({ width: 512, height: 200 });
   });
 
   it('does not answer to a drag that starts in a trigger, until the pointer has left it', () => {

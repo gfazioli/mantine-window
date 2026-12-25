@@ -78,6 +78,8 @@ export interface UseWindowDragOptions {
   keepInBounds?: boolean;
   /** The dragged element as rendered, measured once per gesture for the bounds. */
   getRect: () => WindowRect;
+  /** Where on screen `positionPx` starts from, or `null` when it cannot be told. */
+  getOrigin: () => { x: number; y: number } | null;
   /** Snaps or has zones: a click whose pointer slips must not move it off the place it took. */
   waitsForSlop: boolean;
   /** What the element sticks to while it is dragged, or `null`. */
@@ -108,6 +110,7 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     axis,
     keepInBounds = false,
     getRect,
+    getOrigin,
     waitsForSlop,
     getSnapContext,
     takeRestoreSize,
@@ -229,11 +232,14 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     }
 
     const zoned = gestureSize.current;
-    const offset = dragStart.current;
+    const origin = getOrigin() ?? { x: 0, y: 0 };
+    // Where it was pressed, from its own corner.
+    const grabX = dragStart.current.x - origin.x;
+    const grabY = dragStart.current.y - origin.y;
     // As far along the title bar as it was pressed; and as far down, unless that is now outside.
     dragStart.current = {
-      x: (offset.x * size.width) / zoned.width,
-      y: offset.y <= size.height ? offset.y : (offset.y * size.height) / zoned.height,
+      x: origin.x + (grabX * size.width) / zoned.width,
+      y: origin.y + (grabY <= size.height ? grabY : (grabY * size.height) / zoned.height),
     };
 
     // A collapsed element is as tall as its header, whatever its size.

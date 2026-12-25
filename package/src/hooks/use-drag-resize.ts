@@ -276,7 +276,12 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     onResizeEnd,
   };
 
+  // Where the element was put last during the current gesture. While it sticks to something, or is
+  // stopped by a limit, most moves put it there again: that is not a change.
+  const gestureRect = useRef<WindowRect>({ x: 0, y: 0, width: 0, height: 0 });
+
   const setPosition = useCallback((next: { x: number; y: number }) => {
+    gestureRect.current = { ...gestureRect.current, ...next };
     if (!controlledRef.current.position) {
       setInternalPosition(next);
     }
@@ -284,6 +289,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
   }, []);
 
   const setSize = useCallback((next: { width: number; height: number }) => {
+    gestureRect.current = { ...gestureRect.current, ...next };
     if (!controlledRef.current.size) {
       setInternalSize(next);
     }
@@ -344,21 +350,24 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
       targets: (targetsRef.current ??= (resolvedSnap.windows && snapTargets?.()) || []),
     };
 
-  const { activeZone, startZones, moveZones, endZones, takeRestoreSize, fitZoned } = useWindowZones(
-    {
-      // A zone changes both coordinates, which a locked axis does not allow.
-      zones: (!axis && zones) || null,
-      withinPortal,
-      area: boundarySize,
-      elementRef,
-    }
-  );
+  const {
+    activeZone,
+    getOrigin,
+    startZones,
+    moveZones,
+    endZones,
+    takeRestoreSize,
+    forgetZoned,
+    fitZoned,
+  } = useWindowZones({
+    // A zone changes both coordinates, which a locked axis does not allow.
+    zones: (!axis && zones) || null,
+    withinPortal,
+    area: boundarySize,
+    elementRef,
+  });
 
   // ─── Pointer gestures ───────────────────────────────────────────────
-
-  // Where the current gesture put the element last. While it sticks to something, or is stopped by
-  // a limit, most moves put it there again: that is not a change.
-  const gestureRect = useRef<WindowRect>({ x: 0, y: 0, width: 0, height: 0 });
 
   // Where the pointer moved last in this gesture, for a modifier pressed while it is still.
   const lastMoveRef = useRef<{ x: number; y: number } | null>(null);
@@ -372,13 +381,12 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
   const gestureSetters = {
     setPosition: (next: { x: number; y: number }) => {
       if (next.x !== gestureRect.current.x || next.y !== gestureRect.current.y) {
-        gestureRect.current = { ...gestureRect.current, ...next };
         setPosition(next);
       }
     },
     setSize: (next: { width: number; height: number }) => {
       if (next.width !== gestureRect.current.width || next.height !== gestureRect.current.height) {
-        gestureRect.current = { ...gestureRect.current, ...next };
+        forgetZoned();
         setSize(next);
       }
     },
@@ -396,6 +404,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     axis,
     keepInBounds,
     getRect,
+    getOrigin,
     waitsForSlop: Boolean(snap || zones),
     getSnapContext,
     takeRestoreSize,
