@@ -2437,7 +2437,7 @@ describe('Window keepInBounds with drags and resizes', () => {
   });
 });
 
-describe('Window snapping', () => {
+describe('Window snapping and zones', () => {
   const headerOf = (title: string) => screen.getByText(title);
   const styleOf = (title: string) => screen.getByRole('dialog', { name: title }).style;
   const rectOf = (title: string) => {
@@ -2472,12 +2472,80 @@ describe('Window snapping', () => {
 
   it('lets a window turn the snapping of its group off', () => {
     renderWithMantine(
-      <Window.Group withinPortal snap>
+      <Window.Group withinPortal snap zones>
         <Window id="a" title="A" {...props} defaultX={50} />
-        <Window id="b" title="B" {...props} defaultX={500} snap={false} />
+        <Window id="b" title="B" {...props} defaultX={500} snap={false} zones={false} />
       </Window.Group>
     );
     dragBy('B', -144, 95);
     expect(rectOf('B')[0]).toBe(356);
+
+    fireEvent.mouseDown(headerOf('B'), { clientX: 500, clientY: 300 });
+    fireEvent.mouseMove(document, { clientX: 2, clientY: 300 });
+    expect(document.querySelector('[data-zone]')).toBeNull();
+    fireEvent.mouseUp(document);
+  });
+
+  it('previews the zone under the pointer, takes it on drop, and gives the size back', () => {
+    const onZoneDrop = jest.fn();
+    const onDragEnd = jest.fn();
+    renderWithMantine(
+      <Window
+        title="Z"
+        {...props}
+        defaultX={300}
+        zones
+        onZoneDrop={onZoneDrop}
+        onDragEnd={onDragEnd}
+        classNames={{ zonePreview: 'my-preview' }}
+      />
+    );
+
+    fireEvent.mouseDown(headerOf('Z'), { clientX: 450, clientY: 110 });
+    fireEvent.mouseMove(document, { clientX: 4, clientY: 400 });
+
+    const preview = document.querySelector<HTMLElement>('[data-zone]')!;
+    expect(preview.dataset.zone).toBe('left');
+    expect(preview.classList.contains('my-preview')).toBe(true);
+    expect(preview.style).toMatchObject({
+      left: '0px',
+      top: '0px',
+      width: '512px',
+      height: '768px',
+    });
+    expect(preview.style.zIndex).toBe(styleOf('Z').zIndex);
+    // Under the window, which has the same z-index.
+    expect(preview.nextElementSibling).toBe(screen.getByRole('dialog', { name: 'Z' }));
+
+    fireEvent.mouseUp(document);
+    expect(document.querySelector('[data-zone]')).toBeNull();
+    expect(rectOf('Z')).toEqual([0, 0, 512, 768]);
+    expect(onZoneDrop.mock.calls).toEqual([['left']]);
+    expect(onDragEnd).toHaveBeenCalledTimes(1);
+
+    // Pressed halfway along the title bar: still halfway along the narrower one.
+    fireEvent.mouseDown(headerOf('Z'), { clientX: 256, clientY: 10 });
+    fireEvent.mouseMove(document, { clientX: 500, clientY: 300 });
+    fireEvent.mouseUp(document);
+    expect(rectOf('Z')).toEqual([350, 290, 300, 200]);
+    expect(onZoneDrop).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists the rectangle of the zone, not the zone', () => {
+    jest.useFakeTimers();
+    try {
+      renderWithMantine(<Window title="P" id="p" {...props} defaultX={300} zones persistState />);
+      fireEvent.mouseDown(headerOf('P'), { clientX: 450, clientY: 110 });
+      fireEvent.mouseMove(document, { clientX: 1020, clientY: 400 });
+      fireEvent.mouseUp(document);
+      act(() => jest.advanceTimersByTime(200));
+      expect(JSON.parse(localStorage.getItem('p-window-state')!)).toEqual({
+        position: { x: 512, y: 0 },
+        size: { width: 512, height: 768 },
+        collapsed: false,
+      });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

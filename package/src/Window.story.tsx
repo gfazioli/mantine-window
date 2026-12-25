@@ -1343,6 +1343,31 @@ export function Snapping() {
   );
 }
 
+// Issue #60: the zones of the edges in the viewport, and custom ones in a container.
+export function Zones() {
+  return (
+    <Box pos="relative" h={500} bg="gray.1">
+      <Window title="Edges of the viewport" opened zones defaultX={500} defaultY={60} />
+      <Window
+        title="Three columns"
+        opened
+        withinPortal={false}
+        defaultX={40}
+        defaultY={60}
+        defaultWidth={300}
+        defaultHeight={200}
+        zones={[0, 1, 2].map((column) => ({
+          id: `column-${column}`,
+          x: `${(column * 100) / 3}%`,
+          y: 0,
+          width: `${100 / 3}%`,
+          height: '100%',
+        }))}
+      />
+    </Box>
+  );
+}
+
 // Issue #62: the palette stays above, stand-alone windows included.
 export function StackingPriority() {
   return (

@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { WindowRect, WindowSnapOptions } from './lib/snap';
+import type { WindowZone } from './lib/zones';
 import type { WindowPosition, WindowSize } from './Window';
 
 /** Layouts that operate on a single window (no Group required) */
@@ -108,6 +109,9 @@ export interface WindowGroupContextValue {
 
   /** Default `snap` of the windows in this group */
   snap?: boolean | WindowSnapOptions;
+
+  /** Default `zones` of the windows in this group */
+  zones?: boolean | WindowZone[];
 
   /** The rectangles of the other visible windows, for a window to snap to */
   getSnapTargets: (windowId: string) => WindowRect[];

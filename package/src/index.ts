@@ -18,6 +18,7 @@ export type { WindowGroupProps, WindowGroupFactory } from './WindowGroup';
 export type { WindowGroupContextValue, WindowLayout } from './WindowGroup.context';
 
 export type { WindowRect, WindowSnapOptions } from './lib/snap';
+export type { WindowActiveZone, WindowEdgeZoneId, WindowZone, WindowZoneRect } from './lib/zones';
 
 export { useResponsiveValue } from './hooks/use-responsive-value';
 export type { ResponsiveValue } from './hooks/use-responsive-value';
