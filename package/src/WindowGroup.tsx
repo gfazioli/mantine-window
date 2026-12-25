@@ -10,6 +10,14 @@ import React, {
   useState,
 } from 'react';
 import {
+  bringToFront as focusInStack,
+  removeFromStack,
+  sendToBack as sendToBackInStack,
+  toStackOrder,
+  updateInStack,
+  type StackItem,
+} from './lib/stacking';
+import {
   WindowGroupProvider,
   type WindowCallbacks,
   type WindowGroupContextValue,
@@ -39,9 +47,10 @@ export interface WindowGroupProps extends BoxProps {
 
   /**
    * Upper bound for z-index values. When the `'increment'` strategy would exceed this
-   * value, the counter wraps back to `initialZIndex`. Ignored when `'normalize'` is in
-   * use, since z-indexes are derived directly from the stacking order and already stay
-   * compact. Recommended when the group coexists with Mantine modals/menus.
+   * value, the windows are numbered again from `initialZIndex`, in the same order. Ignored
+   * when `'normalize'` is in use, since z-indexes are derived directly from the stacking
+   * order and already stay compact. Recommended when the group coexists with Mantine
+   * modals/menus.
    */
   maxZIndex?: number;
 
@@ -73,6 +82,10 @@ export type WindowGroupFactory = Factory<{
   ref: HTMLDivElement;
   stylesNames: WindowGroupStylesNames;
 }>;
+
+interface GroupStackItem extends StackItem {
+  isVisible: boolean;
+}
 
 const defaultGroupProps: Partial<WindowGroupProps> = {
   withinPortal: false,
@@ -106,15 +119,11 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
   const callbacksRef = useRef<Map<string, WindowCallbacks>>(new Map());
   const [registryVersion, bumpRegistry] = useReducer((n: number) => n + 1, 0);
 
-  // Stack order is bottom → top. Always maintained regardless of strategy so consumers can
-  // introspect it and so `'normalize'` can derive z-indexes purely from position in the stack.
-  const [stackOrder, setStackOrder] = useState<string[]>([]);
-
-  // For the `'increment'` strategy: explicit z-index per window, driven by a monotonic counter.
-  // Props `initialZIndex`, `maxZIndex`, `zIndexStrategy` are expected to be stable across
-  // renders — we intentionally don't re-seed the counter when they change.
-  const incrementCounterRef = useRef(initialZIndex);
-  const [incrementMap, setIncrementMap] = useState<Map<string, number>>(() => new Map());
+  // The windows in focus order, last focused last, with the z-index each has under the
+  // `'increment'` strategy; `'normalize'` derives it from the position in the stack instead.
+  const [items, setItems] = useState<GroupStackItem[]>([]);
+  const stackOrder = useMemo(() => toStackOrder(items).map((item) => item.id), [items]);
+  const activeWindow = items.filter((item) => item.isVisible).pop()?.id ?? null;
 
   // Container dimensions for layout calculations
   const [containerRef, containerRect] = useResizeObserver();
@@ -124,73 +133,54 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
   const onLayoutChangeRef = useRef(onLayoutChange);
   onLayoutChangeRef.current = onLayoutChange;
 
-  const bumpIncrementCounter = useCallback(
-    (windowId: string) => {
-      incrementCounterRef.current += 1;
-      if (maxZIndex !== undefined && incrementCounterRef.current > maxZIndex) {
-        incrementCounterRef.current = initialZIndex;
-      }
-      const assigned = incrementCounterRef.current;
-      setIncrementMap((prev) => {
-        const next = new Map(prev);
-        next.set(windowId, assigned);
-        return next;
-      });
-    },
-    [initialZIndex, maxZIndex]
-  );
-
   const registerWindow = useCallback(
     (windowId: string, state: WindowGroupWindowState, callbacks: WindowCallbacks) => {
       registryRef.current.set(windowId, state);
       callbacksRef.current.set(windowId, callbacks);
 
-      setStackOrder((prev) => (prev.includes(windowId) ? prev : [...prev, windowId]));
-
-      if (zIndexStrategy === 'increment') {
-        // Read the latest map synchronously via functional update so that
-        // unmount + remount cycles in the same commit (StrictMode, .map() churn)
-        // don't skip assignment due to a stale closure snapshot.
-        setIncrementMap((prev) => {
-          if (prev.has(windowId)) {
-            return prev;
-          }
-          incrementCounterRef.current += 1;
-          if (maxZIndex !== undefined && incrementCounterRef.current > maxZIndex) {
-            incrementCounterRef.current = initialZIndex;
-          }
-          const next = new Map(prev);
-          next.set(windowId, incrementCounterRef.current);
-          return next;
-        });
-      }
+      setItems((prev) =>
+        prev.some((item) => item.id === windowId)
+          ? prev
+          : focusInStack(
+              [
+                ...prev,
+                {
+                  id: windowId,
+                  priority: state.priority,
+                  isVisible: state.isVisible,
+                  zIndex: initialZIndex + 1,
+                  initialZIndex,
+                  maxZIndex,
+                },
+              ],
+              windowId
+            )
+      );
       bumpRegistry();
     },
-    [zIndexStrategy, initialZIndex, maxZIndex]
+    [initialZIndex, maxZIndex]
   );
 
   const unregisterWindow = useCallback((windowId: string) => {
     registryRef.current.delete(windowId);
     callbacksRef.current.delete(windowId);
-    setStackOrder((prev) =>
-      prev.includes(windowId) ? prev.filter((id) => id !== windowId) : prev
-    );
-    setIncrementMap((prev) => {
-      if (!prev.has(windowId)) {
-        return prev;
-      }
-      const next = new Map(prev);
-      next.delete(windowId);
-      return next;
-    });
+    setItems((prev) => removeFromStack(prev, windowId));
     bumpRegistry();
   }, []);
 
   const updateWindowState = useCallback(
     (windowId: string, state: Partial<WindowGroupWindowState>) => {
       const current = registryRef.current.get(windowId);
-      if (current) {
-        registryRef.current.set(windowId, { ...current, ...state });
+      if (!current) {
+        return;
+      }
+
+      const next = { ...current, ...state };
+      registryRef.current.set(windowId, next);
+
+      const { priority, isVisible } = next;
+      if (priority !== current.priority || isVisible !== current.isVisible) {
+        setItems((prev) => updateInStack(prev, windowId, { priority, isVisible }));
       }
     },
     []
@@ -199,33 +189,20 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
   const getZIndex = useCallback(
     (windowId: string) => {
       if (zIndexStrategy === 'normalize') {
-        const idx = stackOrder.indexOf(windowId);
-        return idx < 0 ? initialZIndex : initialZIndex + idx;
+        return initialZIndex + Math.max(0, stackOrder.indexOf(windowId));
       }
-      return incrementMap.get(windowId) ?? initialZIndex;
+      return items.find((item) => item.id === windowId)?.zIndex ?? initialZIndex;
     },
-    [zIndexStrategy, stackOrder, incrementMap, initialZIndex]
+    [zIndexStrategy, stackOrder, items, initialZIndex]
   );
 
-  const bringToFront = useCallback(
-    (windowId: string) => {
-      setStackOrder((prev) => {
-        if (!prev.includes(windowId)) {
-          return prev;
-        }
-        if (prev[prev.length - 1] === windowId) {
-          return prev;
-        }
-        const filtered = prev.filter((id) => id !== windowId);
-        filtered.push(windowId);
-        return filtered;
-      });
-      if (zIndexStrategy === 'increment') {
-        bumpIncrementCounter(windowId);
-      }
-    },
-    [zIndexStrategy, bumpIncrementCounter]
-  );
+  const bringToFront = useCallback((windowId: string) => {
+    setItems((prev) => focusInStack(prev, windowId));
+  }, []);
+
+  const sendToBack = useCallback((windowId: string) => {
+    setItems((prev) => sendToBackInStack(prev, windowId));
+  }, []);
 
   const getWindowIds = useCallback(() => {
     return Array.from(registryRef.current.keys());
@@ -389,12 +366,14 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
       updateWindowState,
       getZIndex,
       bringToFront,
+      sendToBack,
       applyLayout,
       closeAll,
       collapseAll,
       expandAll,
       getWindowIds,
       stackOrder,
+      activeWindow,
       showToolsButton,
     }),
     [
@@ -407,12 +386,14 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
       updateWindowState,
       getZIndex,
       bringToFront,
+      sendToBack,
       applyLayout,
       closeAll,
       collapseAll,
       expandAll,
       getWindowIds,
       stackOrder,
+      activeWindow,
       showToolsButton,
     ]
   );

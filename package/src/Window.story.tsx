@@ -1325,3 +1325,21 @@ export function TouchAndSmallBoundaries() {
     </Stack>
   );
 }
+
+// Issue #62: the palette stays above, stand-alone windows included.
+export function StackingPriority() {
+  return (
+    <>
+      <Window title="Document 1" opened defaultX={40} defaultY={40} defaultWidth={320} />
+      <Window
+        title="Palette"
+        priority={1}
+        opened
+        defaultX={240}
+        defaultY={120}
+        defaultWidth={260}
+      />
+      <Window title="Document 2" opened defaultX={380} defaultY={80} defaultWidth={320} />
+    </>
+  );
+}
