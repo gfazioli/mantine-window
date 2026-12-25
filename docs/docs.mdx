@@ -517,7 +517,7 @@ Windows inside a `Window.Group` can be rendered dynamically from an array — fo
 Both `Window.Group` and stand-alone `Window` expose z-index configuration via three props:
 
 - **`initialZIndex`** — starting value for the stacking context. Defaults to `200` when `withinPortal` is `true`, `1` otherwise.
-- **`maxZIndex`** — upper bound. When a window would exceed this value, all of them are numbered again from `initialZIndex` in the same order, preventing unbounded escalation above modals or menus.
+- **`maxZIndex`** — upper bound, for `'increment'` and for stand-alone windows. When a window would exceed this value, all of them are numbered again from `initialZIndex` in the same order, preventing unbounded escalation above modals or menus. Leave room for all your windows between the two values.
 - **`zIndexStrategy`** (`Window.Group` only) — how z-indexes are assigned when a window is focused or registered:
   - `'increment'` (default): the focused window goes one above the highest beneath it, so the values grow. Combine with `maxZIndex` to keep them bounded.
   - `'normalize'`: z-indexes are derived from the stacking order and always stay within `initialZIndex .. initialZIndex + N - 1`. Recommended for long-running applications or when Mantine modals and menus are used alongside.
@@ -528,13 +528,13 @@ Both `Window.Group` and stand-alone `Window` expose z-index configuration via th
 
 By default the last window focused is on top. Give a window a `priority` to keep it above the others whichever is focused: a tool palette, an inspector, a chat. Windows are ordered by priority first, then by focus among those with the same one. The default is `0`, and a negative priority keeps a window below the rest.
 
-It works in a `Window.Group`, with both strategies, and between stand-alone windows with the same `withinPortal`: those in the viewport and those in a container are two separate stacks. `maxZIndex` still holds. To keep a window on top use `priority`, not a high `initialZIndex`: that one is only where a window starts from.
+It works in a `Window.Group`, with both strategies, and between stand-alone windows with the same `withinPortal`: those in the viewport and those in a container are two separate stacks. To keep a window on top use `priority`, not a high `initialZIndex`: that one is only where a window starts from.
 
 The group also knows which window is in use:
 
 - `groupRef.current.activeWindow` is the id of the open window focused last, even when one with a higher priority is painted above it, or `null` when none is open;
 - that window has `data-active` on its root, so you can dim the others, as in the demo;
-- `groupRef.current.sendToBack(id)` moves a window behind the others with its priority.
+- `groupRef.current.sendToBack(id)` moves a window behind the others with its priority, and the one focused before it becomes the active one.
 
 <Demo data={demos.priority} />
 

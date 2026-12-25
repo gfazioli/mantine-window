@@ -1549,6 +1549,20 @@ describe('Window.Group', () => {
     expect(zIndexOf('Palette')).toBeGreaterThan(zIndexOf('Doc'));
   });
 
+  it('puts a stand-alone window that loses its priority back in the order of the focus', () => {
+    const ui = (priority: number) => (
+      <MantineProvider>
+        <Window opened title="Palette" priority={priority} />
+        <Window opened title="Doc" />
+      </MantineProvider>
+    );
+    const { rerender } = render(ui(1));
+    fireEvent.click(screen.getByRole('dialog', { name: 'Doc' }));
+    expect(zIndexOf('Palette')).toBeGreaterThan(zIndexOf('Doc'));
+    rerender(ui(0));
+    expect(zIndexOf('Doc')).toBeGreaterThan(zIndexOf('Palette'));
+  });
+
   it('places a stand-alone window by priority when it opens late or changes priority', () => {
     function Late() {
       const [opened, setOpened] = useState(false);

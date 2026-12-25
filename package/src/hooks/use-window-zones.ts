@@ -42,28 +42,28 @@ export function useWindowZones({ zones, withinPortal, area, elementRef }: UseWin
     setActiveZone((prev) => (shallowEqual(prev, zone) ? prev : zone));
   };
 
-  const find = (clientX: number, clientY: number) => {
-    if (!zones || area.width <= 0 || area.height <= 0) {
-      return null;
-    }
+  /** Where on screen the element is positioned from, or `null` while it is not in a container. */
+  const getOrigin = () => {
     if (withinPortal) {
-      return findZone(zones, { x: clientX, y: clientY }, area);
+      return { x: 0, y: 0 };
     }
-
     const parent = elementRef.current?.offsetParent;
     if (!parent) {
       return null;
     }
-    // The element is positioned from the padding edge of its parent, and scrolls with it.
+    // From the padding edge of its parent, and it scrolls with it.
     const rect = parent.getBoundingClientRect();
-    return findZone(
-      zones,
-      {
-        x: clientX - rect.left - parent.clientLeft + parent.scrollLeft,
-        y: clientY - rect.top - parent.clientTop + parent.scrollTop,
-      },
-      area
-    );
+    return {
+      x: rect.left + parent.clientLeft - parent.scrollLeft,
+      y: rect.top + parent.clientTop - parent.scrollTop,
+    };
+  };
+
+  const find = (clientX: number, clientY: number) => {
+    const origin = zones && area.width > 0 && area.height > 0 ? getOrigin() : null;
+    return zones && origin
+      ? findZone(zones, { x: clientX - origin.x, y: clientY - origin.y }, area)
+      : null;
   };
 
   const startZones = (clientX: number, clientY: number) => {
@@ -84,7 +84,8 @@ export function useWindowZones({ zones, withinPortal, area, elementRef }: UseWin
 
   /** Ends the drag: the zone to take, if the element was dropped in one. */
   const endZones = (dropped: boolean, size: Size): WindowActiveZone | null => {
-    const zone = dropped ? activeZoneRef.current : null;
+    // They may have been turned off since the last move.
+    const zone = dropped && zones ? activeZoneRef.current : null;
     activate(null);
     if (zone) {
       zoned.current = { size: { width: zone.width, height: zone.height }, restore: size };
@@ -99,6 +100,11 @@ export function useWindowZones({ zones, withinPortal, area, elementRef }: UseWin
     return restore || null;
   };
 
+  /** The user resized the element: whatever the size, it is theirs. */
+  const forgetZoned = () => {
+    zoned.current = null;
+  };
+
   /** The boundary shrank the element: it is still in its zone. */
   const fitZoned = (from: Size, to: Size) => {
     if (zoned.current && isZoned(from)) {
@@ -106,5 +112,14 @@ export function useWindowZones({ zones, withinPortal, area, elementRef }: UseWin
     }
   };
 
-  return { activeZone, startZones, moveZones, endZones, takeRestoreSize, fitZoned };
+  return {
+    activeZone: zones ? activeZone : null,
+    getOrigin,
+    startZones,
+    moveZones,
+    endZones,
+    takeRestoreSize,
+    forgetZoned,
+    fitZoned,
+  };
 }

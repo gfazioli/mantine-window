@@ -1,6 +1,6 @@
 import { useIsomorphicEffect } from '@mantine/hooks';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { addStandalone, focusStandalone } from '../lib/standalone-stack';
+import { addStandalone, focusStandalone, setStandalonePriority } from '../lib/standalone-stack';
 import type { WindowPosition, WindowSize } from '../Window';
 
 /** Default z-index starting values. Portal windows stack above container windows. */
@@ -331,6 +331,8 @@ export function useWindowState(options: UseWindowStateOptions) {
   const zIndexRef = useRef(zIndex);
   zIndexRef.current = zIndex;
   const startedFrom = useRef(resolvedInitialZIndex);
+  const priorityRef = useRef(priority);
+  priorityRef.current = priority;
 
   // In the stack while it is open. It keeps its z-index when it closes, and opens again with it;
   // a new starting value (another `initialZIndex`, or `withinPortal`) starts it again.
@@ -342,13 +344,15 @@ export function useWindowState(options: UseWindowStateOptions) {
     startedFrom.current = resolvedInitialZIndex;
     return addStandalone(scope, {
       id: stackId,
-      priority,
+      priority: priorityRef.current,
       zIndex: restarts ? resolvedInitialZIndex : zIndexRef.current,
       initialZIndex: resolvedInitialZIndex,
       maxZIndex,
       onZIndexChange: setZIndex,
     });
-  }, [isInGroup, isVisible, scope, stackId, priority, resolvedInitialZIndex, maxZIndex]);
+  }, [isInGroup, isVisible, scope, stackId, resolvedInitialZIndex, maxZIndex]);
+
+  useIsomorphicEffect(() => setStandalonePriority(scope, stackId, priority), [priority]);
 
   const bringToFront = useCallback(() => focusStandalone(scope, stackId), [scope, stackId]);
 
