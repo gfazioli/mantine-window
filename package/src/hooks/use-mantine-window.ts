@@ -204,20 +204,17 @@ export function useMantineWindow(props: WindowBaseProps) {
 
   const applySingleLayout = useCallback(
     (layout: AreaPart) => {
-      // Use group container dims if in group, else viewport/container dims
-      const refW = isInGroup ? groupCtx.containerWidth : dragResize.boundarySize.width;
-      const refH = isInGroup ? groupCtx.containerHeight : dragResize.boundarySize.height;
-
-      if (refW === 0 || refH === 0) {
+      const area = dragResize.boundarySize;
+      if (area.width === 0 || area.height === 0) {
         return;
       }
 
-      const { x, y, width, height } = getAreaPart(layout, { width: refW, height: refH });
+      const { x, y, width, height } = getAreaPart(layout, area);
       state.setPosition({ x, y });
       state.setSize({ width, height });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- state methods are stable
-    [isInGroup, groupCtx, dragResize.boundarySize]
+    [dragResize.boundarySize]
   );
 
   // ─── Sync pixel values back to group registry ───────────────────────

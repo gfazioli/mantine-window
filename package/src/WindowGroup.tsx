@@ -1,5 +1,5 @@
 import { Box, factory, Factory, useProps, type BoxProps } from '@mantine/core';
-import { useMergedRef } from '@mantine/hooks';
+import { useMergedRef, useViewportSize } from '@mantine/hooks';
 import React, {
   useCallback,
   useEffect,
@@ -137,13 +137,14 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
   const stackOrder = useMemo(() => toStackOrder(items).map((item) => item.id), [items]);
   const activeWindow = items.filter((item) => item.isVisible).pop()?.id ?? null;
 
-  // Container dimensions for layout calculations
+  // The area the layouts fill: the viewport for windows within a portal, as they are fixed to it.
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const containerRef = useMergedRef(setContainer, ref);
-  const [{ width: containerWidth, height: containerHeight }, setContainerSize] = useState({
-    width: 0,
-    height: 0,
-  });
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  const viewportSize = useViewportSize();
+  const { width: containerWidth, height: containerHeight } = withinPortal
+    ? viewportSize
+    : containerSize;
 
   useEffect(
     () => (container ? observeInnerSize(container, setContainerSize) : undefined),

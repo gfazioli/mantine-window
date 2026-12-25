@@ -60,7 +60,7 @@ export interface WindowGroupContextValue {
   /** Whether this group uses portal or container positioning */
   withinPortal: boolean;
 
-  /** Container dimensions (for layout calculations) */
+  /** Size of the area the layouts fill: the group's own, or the viewport's with `withinPortal` */
   containerWidth: number;
   containerHeight: number;
 
