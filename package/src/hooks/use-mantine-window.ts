@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect } from 'react';
 import type { WindowBaseProps, WindowBounds } from '../Window';
 import { useWindowGroupContext } from '../WindowGroup.context';
 import { useDragResize } from './use-drag-resize';
@@ -43,6 +43,7 @@ export function useMantineWindow(props: WindowBaseProps) {
     onResizeEnd,
     initialZIndex,
     maxZIndex,
+    priority = 0,
   } = props;
 
   // ─── Group context (optional) ─────────────────────────────────────
@@ -95,42 +96,14 @@ export function useMantineWindow(props: WindowBaseProps) {
     defaultY: resolvedDefaultY,
     defaultWidth: resolvedDefaultWidth,
     defaultHeight: resolvedDefaultHeight,
+    isInGroup,
     initialZIndex,
     maxZIndex,
+    priority,
     onClose,
     onPositionChange,
     onSizeChange,
   });
-
-  // ─── Group integration: register callbacks so Group can control us ──
-
-  useEffect(() => {
-    if (isInGroup) {
-      groupCtx.registerWindow(
-        windowId,
-        {
-          id: windowId,
-          x: 0,
-          y: 0,
-          width: 0,
-          height: 0,
-          isVisible: state.isVisible,
-          isCollapsed: state.isCollapsed,
-          collapsable: collapsable !== false,
-        },
-        {
-          setPosition: state.setPosition,
-          setSize: state.setSize,
-          setIsCollapsed: (v) => state.setIsCollapsed(v),
-          setIsVisible: (v) => state.setIsVisible(v),
-          requestClose: () => state.handleClose(),
-        }
-      );
-      return () => groupCtx.unregisterWindow(windowId);
-    }
-    return undefined;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- state methods are stable; adding state would cause infinite re-registration
-  }, [isInGroup, windowId]);
 
   // ─── Group: override bringToFront and zIndex when in group ──────────
 
@@ -144,25 +117,6 @@ export function useMantineWindow(props: WindowBaseProps) {
   }, [isInGroup, groupCtx, windowId]);
 
   const zIndex = isInGroup ? groupCtx.getZIndex(windowId) : state.zIndex;
-
-  // ─── Group: sync visibility/collapsed state to group registry ───────
-
-  const prevStateRef = useRef({ isVisible: state.isVisible, isCollapsed: state.isCollapsed });
-
-  useEffect(() => {
-    if (isInGroup) {
-      const changed =
-        prevStateRef.current.isVisible !== state.isVisible ||
-        prevStateRef.current.isCollapsed !== state.isCollapsed;
-      if (changed) {
-        groupCtx.updateWindowState(windowId, {
-          isVisible: state.isVisible,
-          isCollapsed: state.isCollapsed,
-        });
-        prevStateRef.current = { isVisible: state.isVisible, isCollapsed: state.isCollapsed };
-      }
-    }
-  }, [isInGroup, groupCtx, windowId, state.isVisible, state.isCollapsed]);
 
   // ─── Geometry: units, boundary, drag and resize (the public headless hook) ──
 
@@ -193,6 +147,50 @@ export function useMantineWindow(props: WindowBaseProps) {
     },
     onResizeEnd,
   });
+
+  // ─── Group integration: register callbacks so Group can control us ──
+
+  useEffect(() => {
+    if (isInGroup) {
+      groupCtx.registerWindow(
+        windowId,
+        {
+          id: windowId,
+          x: 0,
+          y: 0,
+          width: 0,
+          height: 0,
+          isVisible: state.isVisible,
+          isCollapsed: state.isCollapsed,
+          collapsable: collapsable !== false,
+          priority,
+        },
+        {
+          setPosition: state.setPosition,
+          setSize: state.setSize,
+          setIsCollapsed: (v) => state.setIsCollapsed(v),
+          setIsVisible: (v) => state.setIsVisible(v),
+          requestClose: () => state.handleClose(),
+        }
+      );
+      return () => groupCtx.unregisterWindow(windowId);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- state methods are stable; adding state would cause infinite re-registration
+  }, [isInGroup, windowId]);
+
+  // ─── Group: sync visibility, collapse and priority to the registry ──
+
+  useEffect(() => {
+    if (isInGroup) {
+      groupCtx.updateWindowState(windowId, {
+        isVisible: state.isVisible,
+        isCollapsed: state.isCollapsed,
+        priority,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- updateWindowState is stable
+  }, [isInGroup, windowId, state.isVisible, state.isCollapsed, priority]);
 
   // ─── Single-window layout (works with or without Group) ──────────────
 
@@ -260,6 +258,7 @@ export function useMantineWindow(props: WindowBaseProps) {
     isVisible: state.isVisible,
     setIsVisible: state.setIsVisible,
     zIndex,
+    isActive: isInGroup && groupCtx.activeWindow === windowId,
     withinPortal,
     position: dragResize.position,
     size: dragResize.size,

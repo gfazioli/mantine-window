@@ -1,7 +1,7 @@
 import { DirectionProvider, MantineProvider } from '@mantine/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import React, { createRef, useRef, useState } from 'react';
-import { __resetStandaloneZIndexCounters } from './hooks/use-window-state';
+import { __resetStandaloneStacks } from './lib/standalone-stack';
 import { Window } from './Window';
 import type { WindowGroupContextValue } from './WindowGroup.context';
 
@@ -17,7 +17,7 @@ function getWindowElement(container: HTMLElement) {
 
 beforeEach(() => {
   localStorage.clear();
-  __resetStandaloneZIndexCounters();
+  __resetStandaloneStacks();
 });
 
 describe('Window', () => {
@@ -1258,7 +1258,7 @@ describe('Window.Group', () => {
     expect(afterIc1).toBeGreaterThan(initialIc1 ?? 0);
   });
 
-  it('increment strategy wraps back to initialZIndex when counter would exceed maxZIndex', () => {
+  it('increment strategy numbers the windows again when one would exceed maxZIndex', () => {
     const groupRef = createRef<WindowGroupContextValue>();
     renderWithMantine(
       <Window.Group
@@ -1273,13 +1273,14 @@ describe('Window.Group', () => {
       </Window.Group>
     );
 
-    // After registration: mx1=11, mx2=12 (counter now at 12, equal to max)
+    // After registration: mx1=11, mx2=12, equal to max
     act(() => {
       groupRef.current?.bringToFront('mx1');
     });
 
-    // Counter +1 → 13, exceeds max, wraps to initialZIndex=10
-    expect(groupRef.current?.getZIndex('mx1')).toBe(10);
+    // 13 would exceed it, so both start again from initialZIndex, the focused one still on top
+    expect(groupRef.current?.getZIndex('mx2')).toBe(10);
+    expect(groupRef.current?.getZIndex('mx1')).toBe(11);
   });
 
   it('stackOrder reflects window creation order then bringToFront mutations', () => {
@@ -1400,26 +1401,198 @@ describe('Window.Group', () => {
     expect(afterFirstClick).toBeGreaterThanOrEqual(500);
   });
 
-  it('stand-alone Window wraps back to exactly initialZIndex when maxZIndex is reached', () => {
-    // initialZIndex=100 raises the portal counter from its default (200) to 100 only when it
-    // would step *below* 100 — i.e. never — so the counter starts counting from max(200, 100) = 200.
-    // With maxZIndex=205 we expect a wrap back to 100 after a few clicks.
+  it('stand-alone windows stay within maxZIndex, with the clicked one always on top', () => {
     const { container } = renderWithMantine(
-      <Window opened title="Wrap" initialZIndex={100} maxZIndex={205} />
+      <>
+        <Window opened title="A" initialZIndex={100} maxZIndex={103} />
+        <Window opened title="B" initialZIndex={100} maxZIndex={103} />
+      </>
     );
-    const win = getWindowElement(container);
-    const seen: number[] = [];
+    const [a, b] = container.querySelectorAll<HTMLElement>('[data-mantine-window]');
 
     for (let i = 0; i < 12; i++) {
-      act(() => {
-        fireEvent.click(win!);
-      });
-      seen.push(parseInt(win!.style.zIndex, 10));
+      const [clicked, other] = i % 2 ? [b, a] : [a, b];
+      fireEvent.click(clicked);
+      expect(Number(clicked.style.zIndex)).toBeGreaterThan(Number(other.style.zIndex));
+      expect(Number(clicked.style.zIndex)).toBeLessThanOrEqual(103);
+      expect(Number(other.style.zIndex)).toBeGreaterThanOrEqual(100);
     }
+  });
 
-    // All values must respect the cap, and the wrap must return to initialZIndex at least once.
-    expect(Math.max(...seen)).toBeLessThanOrEqual(205);
-    expect(seen).toContain(100);
+  it('does not climb over modals and menus when the same window is clicked again and again', () => {
+    const { container } = renderWithMantine(
+      <>
+        <Window opened title="A" />
+        <Window opened title="B" />
+      </>
+    );
+    const [a] = container.querySelectorAll<HTMLElement>('[data-mantine-window]');
+
+    for (let i = 0; i < 200; i++) {
+      fireEvent.click(a);
+    }
+    expect(a.style.zIndex).toBe('201');
+  });
+
+  it('starts again from the z-index of its new place when withinPortal changes', () => {
+    const ui = (withinPortal: boolean) => (
+      <MantineProvider>
+        <Window opened title="A" withinPortal={withinPortal} />
+        <Window opened title="B" withinPortal={withinPortal} />
+      </MantineProvider>
+    );
+    const { container, rerender } = render(ui(false));
+    const [a, b] = container.querySelectorAll<HTMLElement>('[data-mantine-window]');
+    fireEvent.click(a);
+    expect([a.style.zIndex, b.style.zIndex]).toEqual(['2', '1']);
+
+    rerender(ui(true));
+    expect([a.style.zIndex, b.style.zIndex]).toEqual(['200', '200']);
+    fireEvent.click(a);
+    rerender(ui(false));
+    expect([a.style.zIndex, b.style.zIndex]).toEqual(['1', '1']);
+  });
+
+  // ─── Stacking priority (#62) ────────────────────────────────────────
+
+  const zIndexOf = (title: string) =>
+    Number(screen.getByRole('dialog', { name: title }).style.zIndex);
+
+  it('keeps a stand-alone window with a higher priority above the others, whichever is focused', () => {
+    renderWithMantine(
+      <>
+        <Window opened title="Palette" priority={1} />
+        <Window opened title="Doc 1" />
+        <Window opened title="Doc 2" />
+      </>
+    );
+
+    for (const title of ['Doc 1', 'Doc 2', 'Palette', 'Doc 1']) {
+      fireEvent.click(screen.getByRole('dialog', { name: title }));
+      expect(zIndexOf('Palette')).toBeGreaterThan(zIndexOf('Doc 1'));
+      expect(zIndexOf('Palette')).toBeGreaterThan(zIndexOf('Doc 2'));
+    }
+    expect(zIndexOf('Doc 1')).toBeGreaterThan(zIndexOf('Doc 2'));
+  });
+
+  it('follows a priority that changes inside a group', () => {
+    const ui = (priority: number) => (
+      <MantineProvider>
+        <Window.Group>
+          <Window id="palette" opened title="Palette" priority={priority} />
+          <Window id="doc" opened title="Doc" />
+        </Window.Group>
+      </MantineProvider>
+    );
+    const { rerender } = render(ui(0));
+    expect(zIndexOf('Doc')).toBeGreaterThan(zIndexOf('Palette'));
+
+    rerender(ui(1));
+    expect(zIndexOf('Palette')).toBeGreaterThan(zIndexOf('Doc'));
+    fireEvent.click(screen.getByRole('dialog', { name: 'Doc' }));
+    expect(zIndexOf('Palette')).toBeGreaterThan(zIndexOf('Doc'));
+  });
+
+  it('places a stand-alone window by priority when it opens late or changes priority', () => {
+    function Late() {
+      const [opened, setOpened] = useState(false);
+      const [priority, setPriority] = useState(1);
+      return (
+        <>
+          <button type="button" onClick={() => setOpened(true)}>
+            open
+          </button>
+          <button type="button" onClick={() => setPriority(-1)}>
+            lower
+          </button>
+          <Window opened title="Doc 1" />
+          <Window opened title="Doc 2" />
+          <Window opened={opened} title="Palette" priority={priority} />
+        </>
+      );
+    }
+    renderWithMantine(<Late />);
+    fireEvent.click(screen.getByRole('dialog', { name: 'Doc 2' }));
+    fireEvent.click(screen.getByRole('dialog', { name: 'Doc 1' }));
+
+    fireEvent.click(screen.getByText('open'));
+    expect(zIndexOf('Palette')).toBeGreaterThan(zIndexOf('Doc 1'));
+
+    fireEvent.click(screen.getByText('lower'));
+    expect(zIndexOf('Palette')).toBeLessThan(zIndexOf('Doc 2'));
+    expect(zIndexOf('Doc 2')).toBeLessThan(zIndexOf('Doc 1'));
+  });
+
+  it.each(['increment', 'normalize'] as const)(
+    'orders a group by priority, then by focus (%s)',
+    (zIndexStrategy) => {
+      const groupRef = createRef<WindowGroupContextValue>();
+      renderWithMantine(
+        <React.StrictMode>
+          <Window.Group groupRef={groupRef} zIndexStrategy={zIndexStrategy} maxZIndex={6}>
+            <Window id="palette" title="Palette" opened priority={1} />
+            <Window id="d1" title="Doc 1" opened />
+            <Window id="d2" title="Doc 2" opened />
+          </Window.Group>
+        </React.StrictMode>
+      );
+      const group = () => groupRef.current!;
+      const painted = () =>
+        [...group().getWindowIds()].sort((a, b) => group().getZIndex(a) - group().getZIndex(b));
+
+      expect(painted()).toEqual(['d1', 'd2', 'palette']);
+
+      for (const [focused, order] of [
+        ['d1', ['d2', 'd1', 'palette']],
+        ['palette', ['d2', 'd1', 'palette']],
+        ['d2', ['d1', 'd2', 'palette']],
+        ['d1', ['d2', 'd1', 'palette']],
+      ] as const) {
+        act(() => group().bringToFront(focused));
+        expect(painted()).toEqual(order);
+        expect(group().stackOrder).toEqual(order);
+        expect(group().activeWindow).toBe(focused);
+      }
+
+      act(() => group().sendToBack('d1'));
+      expect(painted()).toEqual(['d1', 'd2', 'palette']);
+      // Not d1 any more: the one focused before it.
+      expect(group().activeWindow).toBe('d2');
+    }
+  );
+
+  it('marks the active window of a group with data-active, and passes it on when it closes', () => {
+    const groupRef = createRef<WindowGroupContextValue>();
+    const { container } = renderWithMantine(
+      <Window.Group groupRef={groupRef}>
+        <Window id="palette" title="Palette" opened priority={1} />
+        <Window id="d1" title="Doc 1" opened />
+        <Window id="d2" title="Doc 2" opened />
+      </Window.Group>
+    );
+    const active = () =>
+      Array.from(container.querySelectorAll('[data-active]')).map((el) =>
+        el.getAttribute('aria-label')
+      );
+
+    expect(active()).toEqual(['Doc 2']);
+    fireEvent.click(screen.getByRole('dialog', { name: 'Doc 1' }));
+    expect(active()).toEqual(['Doc 1']);
+
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Doc 1' })).getByLabelText('Close window')
+    );
+    // The document focused before it, not the palette painted above.
+    expect(active()).toEqual(['Doc 2']);
+
+    act(() => groupRef.current?.closeAll());
+    expect(groupRef.current?.activeWindow).toBeNull();
+  });
+
+  it('has no data-active outside a group', () => {
+    const { container } = renderWithMantine(<Window opened title="Alone" />);
+    fireEvent.click(getWindowElement(container)!);
+    expect(container.querySelector('[data-active]')).toBeNull();
   });
 
   // ─── applyLayout with all windows hidden (#5 regression) ───────────
@@ -1701,13 +1874,18 @@ describe('Window keyboard resizing', () => {
   });
 
   it('brings the window to the front on a keyboard resize', () => {
-    const { container } = renderWithMantine(<Window opened title="Front" initialZIndex={300} />);
+    const { container } = renderWithMantine(
+      <>
+        <Window opened title="Front" />
+        <Window opened title="Other" />
+      </>
+    );
     const [handle] = getSeparators(container);
-    const before = Number(getWindowElement(container)!.style.zIndex);
+    const [front, other] = container.querySelectorAll<HTMLElement>('[data-mantine-window]');
 
     fireEvent.keyDown(handle, { key: 'ArrowRight' });
 
-    expect(Number(getWindowElement(container)!.style.zIndex)).toBeGreaterThan(before);
+    expect(Number(front.style.zIndex)).toBeGreaterThan(Number(other.style.zIndex));
   });
 
   it('uses the right edge for resizable="horizontal" and when collapsed', () => {

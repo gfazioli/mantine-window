@@ -32,6 +32,7 @@ export interface WindowGroupWindowState {
   isVisible: boolean;
   isCollapsed: boolean;
   collapsable: boolean;
+  priority: number;
 }
 
 /** Callbacks that each Window registers with the Group so the Group can control it */
@@ -72,8 +73,17 @@ export interface WindowGroupContextValue {
   /** Get the z-index for a specific window */
   getZIndex: (windowId: string) => number;
 
-  /** Bring a specific window to front within the group */
+  /** Bring a specific window to front within the group, under those with a higher priority */
   bringToFront: (windowId: string) => void;
+
+  /** Send a specific window behind the others with its priority */
+  sendToBack: (windowId: string) => void;
+
+  /**
+   * The open window focused last (dragged, resized, clicked, brought to front or just mounted),
+   * even when one with a higher priority is painted above it. `null` when none is open.
+   */
+  activeWindow: string | null;
 
   /** Apply a layout preset to all visible windows */
   applyLayout: (layout: WindowLayout) => void;

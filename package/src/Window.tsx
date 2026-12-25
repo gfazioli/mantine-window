@@ -273,6 +273,13 @@ export interface WindowBaseProps {
   /** Called once when a resize gesture ends. Always paired with a preceding `onResizeStart`. */
   onResizeEnd?: () => void;
 
+  /**
+   * Stacking priority: windows with a higher one stay above the others, whichever is focused,
+   * and focus decides among those with the same. Works in a `Window.Group` and between
+   * stand-alone windows. Default: 0
+   */
+  priority?: number;
+
   // ─── Z-index management (ignored when inside a WindowGroup) ─────────
 
   /**
@@ -282,8 +289,8 @@ export interface WindowBaseProps {
   initialZIndex?: number;
 
   /**
-   * Upper bound for the z-index. When `bringToFront` would exceed this value the
-   * module-level counter wraps back to `initialZIndex`. Recommended when the window
+   * Upper bound for the z-index. When a window would exceed this value, the open ones are
+   * numbered again from their `initialZIndex`, in the same order. Recommended when the window
    * coexists with Mantine modals or menus so it cannot escalate above them.
    */
   maxZIndex?: number;
@@ -389,6 +396,7 @@ export const Window = factory<WindowFactory>((_props) => {
     maxHeight,
     dragBounds,
     keepInBounds,
+    priority,
     x,
     y,
     defaultX,
@@ -449,6 +457,7 @@ export const Window = factory<WindowFactory>((_props) => {
     setIsCollapsed,
     isVisible,
     zIndex,
+    isActive,
     withinPortal: resolvedWithinPortal,
     getDragHandleProps,
     getResizeHandleProps,
@@ -496,7 +505,14 @@ export const Window = factory<WindowFactory>((_props) => {
     <Box
       ref={mergedRef}
       onClick={bringToFront}
-      mod={[{ 'data-with-border': withBorder, 'data-window-draggable': draggableWindow }, mod]}
+      mod={[
+        {
+          'data-with-border': withBorder,
+          'data-window-draggable': draggableWindow,
+          'data-active': isActive,
+        },
+        mod,
+      ]}
       onMouseDown={draggableWindow ? dragHandleProps.onMouseDown : undefined}
       onTouchStart={draggableWindow ? dragHandleProps.onTouchStart : undefined}
       role="dialog"

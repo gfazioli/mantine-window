@@ -1,51 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useIsomorphicEffect } from '@mantine/hooks';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { addStandalone, focusStandalone } from '../lib/standalone-stack';
 import type { WindowPosition, WindowSize } from '../Window';
 
 /** Default z-index starting values. Portal windows stack above container windows. */
 const DEFAULT_PORTAL_Z_INDEX = 200;
 const DEFAULT_CONTAINER_Z_INDEX = 1;
-
-/**
- * Module-level z-index counters, shared across stand-alone Window instances within the same
- * scope (portal vs container). Capped via the `maxZIndex` prop on each Window: when the next
- * increment would exceed the cap, the counter wraps back to `initialZIndex`. This prevents
- * unbounded escalation that would eventually exceed modals/menus while preserving cross-Window
- * activation-order coordination for users that don't opt into `WindowGroup`.
- */
-let portalZIndex = DEFAULT_PORTAL_Z_INDEX;
-let containerZIndex = DEFAULT_CONTAINER_Z_INDEX;
-
-/** @internal — test-only reset helper so counters don't leak across tests */
-export function __resetStandaloneZIndexCounters() {
-  portalZIndex = DEFAULT_PORTAL_Z_INDEX;
-  containerZIndex = DEFAULT_CONTAINER_Z_INDEX;
-}
-
-/**
- * Returns the next z-index, seeding the counter up to `initial` if it currently sits below it.
- * This ensures that a `Window` with a raised `initialZIndex` never moves backward when
- * `bringToFront` is called for the first time. When `max` is provided it is also raised to at
- * least `initial` so the wrap range is always non-degenerate.
- */
-function stepStandaloneZIndex(current: number, initial: number, max?: number): number {
-  const seeded = Math.max(current, initial);
-  const effectiveMax = max !== undefined ? Math.max(max, initial) : undefined;
-  const next = seeded + 1;
-  return effectiveMax !== undefined && next > effectiveMax ? initial : next;
-}
-
-function nextStandaloneZIndex(
-  scope: 'portal' | 'container',
-  initial: number,
-  max?: number
-): number {
-  if (scope === 'portal') {
-    portalZIndex = stepStandaloneZIndex(portalZIndex, initial, max);
-    return portalZIndex;
-  }
-  containerZIndex = stepStandaloneZIndex(containerZIndex, initial, max);
-  return containerZIndex;
-}
 
 interface WindowPersistedState {
   position: WindowPosition;
@@ -120,9 +80,11 @@ export interface UseWindowStateOptions {
   defaultWidth?: number | string;
   defaultHeight?: number | string;
 
-  // Z-index configuration (stand-alone only — ignored when inside a WindowGroup)
+  // Z-index configuration (stand-alone only — a WindowGroup keeps the stack of its windows)
+  isInGroup?: boolean;
   initialZIndex?: number;
   maxZIndex?: number;
+  priority?: number;
 
   onClose?: () => void;
   onPositionChange?: (position: { x: number; y: number }) => void;
@@ -147,8 +109,10 @@ export function useWindowState(options: UseWindowStateOptions) {
     defaultY = 100,
     defaultWidth = 400,
     defaultHeight = 400,
+    isInGroup = false,
     initialZIndex,
     maxZIndex,
+    priority = 0,
     onClose,
     onPositionChange,
     onSizeChange,
@@ -361,22 +325,32 @@ export function useWindowState(options: UseWindowStateOptions) {
     [persistSideEffect]
   );
 
-  const zIndexConfigRef = useRef({
-    withinPortal,
-    initialZIndex: resolvedInitialZIndex,
-    maxZIndex,
-  });
-  zIndexConfigRef.current = {
-    withinPortal,
-    initialZIndex: resolvedInitialZIndex,
-    maxZIndex,
-  };
+  const stackId = useId();
+  const scope = withinPortal ? 'portal' : 'container';
 
-  const bringToFront = useCallback(() => {
-    const { withinPortal: wp, initialZIndex: init, maxZIndex: max } = zIndexConfigRef.current;
-    const next = nextStandaloneZIndex(wp ? 'portal' : 'container', init, max);
-    setZIndex(next);
-  }, []);
+  const zIndexRef = useRef(zIndex);
+  zIndexRef.current = zIndex;
+  const startedFrom = useRef(resolvedInitialZIndex);
+
+  // In the stack while it is open. It keeps its z-index when it closes, and opens again with it;
+  // a new starting value (another `initialZIndex`, or `withinPortal`) starts it again.
+  useIsomorphicEffect(() => {
+    if (isInGroup || !isVisible) {
+      return undefined;
+    }
+    const restarts = startedFrom.current !== resolvedInitialZIndex;
+    startedFrom.current = resolvedInitialZIndex;
+    return addStandalone(scope, {
+      id: stackId,
+      priority,
+      zIndex: restarts ? resolvedInitialZIndex : zIndexRef.current,
+      initialZIndex: resolvedInitialZIndex,
+      maxZIndex,
+      onZIndexChange: setZIndex,
+    });
+  }, [isInGroup, isVisible, scope, stackId, priority, resolvedInitialZIndex, maxZIndex]);
+
+  const bringToFront = useCallback(() => focusStandalone(scope, stackId), [scope, stackId]);
 
   const handleClose = useCallback(() => {
     // Read onClose from a ref so this handler keeps a stable identity (it is registered
