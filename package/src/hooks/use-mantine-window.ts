@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from 'react';
+import { getAreaPart, type AreaPart } from '../lib/zones';
 import type { WindowBaseProps, WindowBounds } from '../Window';
 import { useWindowGroupContext } from '../WindowGroup.context';
 import { useDragResize } from './use-drag-resize';
@@ -45,6 +46,8 @@ export function useMantineWindow(props: WindowBaseProps) {
     maxZIndex,
     priority = 0,
     snap,
+    zones,
+    onZoneDrop,
   } = props;
 
   // ─── Group context (optional) ─────────────────────────────────────
@@ -134,6 +137,8 @@ export function useMantineWindow(props: WindowBaseProps) {
     keepInBounds,
     snap: snap ?? groupCtx?.snap,
     snapTargets: isInGroup ? () => groupCtx.getSnapTargets(windowId) : undefined,
+    zones: zones ?? groupCtx?.zones,
+    onZoneDrop,
     resizeStep,
     resizeShiftStep,
     // Always controlled: useWindowState owns the values, per-axis control and persistence.
@@ -199,7 +204,7 @@ export function useMantineWindow(props: WindowBaseProps) {
   // ─── Single-window layout (works with or without Group) ──────────────
 
   const applySingleLayout = useCallback(
-    (layout: 'snap-left' | 'snap-right' | 'snap-top' | 'snap-bottom' | 'fill') => {
+    (layout: AreaPart) => {
       // Use group container dims if in group, else viewport/container dims
       const refW = isInGroup ? groupCtx.containerWidth : dragResize.boundarySize.width;
       const refH = isInGroup ? groupCtx.containerHeight : dragResize.boundarySize.height;
@@ -208,28 +213,9 @@ export function useMantineWindow(props: WindowBaseProps) {
         return;
       }
 
-      switch (layout) {
-        case 'snap-left':
-          state.setPosition({ x: 0, y: 0 });
-          state.setSize({ width: refW / 2, height: refH });
-          break;
-        case 'snap-right':
-          state.setPosition({ x: refW / 2, y: 0 });
-          state.setSize({ width: refW / 2, height: refH });
-          break;
-        case 'snap-top':
-          state.setPosition({ x: 0, y: 0 });
-          state.setSize({ width: refW, height: refH / 2 });
-          break;
-        case 'snap-bottom':
-          state.setPosition({ x: 0, y: refH / 2 });
-          state.setSize({ width: refW, height: refH / 2 });
-          break;
-        case 'fill':
-          state.setPosition({ x: 0, y: 0 });
-          state.setSize({ width: refW, height: refH });
-          break;
-      }
+      const { x, y, width, height } = getAreaPart(layout, { width: refW, height: refH });
+      state.setPosition({ x, y });
+      state.setSize({ width, height });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- state methods are stable
     [isInGroup, groupCtx, dragResize.boundarySize]
@@ -263,6 +249,7 @@ export function useMantineWindow(props: WindowBaseProps) {
     setIsVisible: state.setIsVisible,
     zIndex,
     isActive: isInGroup && groupCtx.activeWindow === windowId,
+    activeZone: dragResize.activeZone,
     withinPortal,
     position: dragResize.position,
     size: dragResize.size,

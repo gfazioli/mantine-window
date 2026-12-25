@@ -339,3 +339,109 @@ describe('useDragResize snapping', () => {
     expect(api.size.width).toBe(310);
   });
 });
+
+describe('useDragResize zones', () => {
+  const box = { defaultPosition: { x: 100, y: 100 }, defaultSize: { width: 300, height: 200 } };
+  const columns = [
+    { id: 'one', x: 0, y: 0, width: '50%', height: '100%' },
+    { id: 'two', x: '50%', y: 0, width: '50%', height: '100%' },
+  ];
+
+  const press = (target: HTMLElement, clientX: number, clientY: number) =>
+    fireEvent.mouseDown(target, { clientX, clientY });
+  const move = (clientX: number, clientY: number, altKey = false) =>
+    fireEvent.mouseMove(document, { clientX, clientY, altKey });
+
+  it('exposes the zone under the pointer, and none with Alt held or once dropped', () => {
+    const onZoneDrop = jest.fn();
+    const { getByTestId } = render(<Box {...box} zones onZoneDrop={onZoneDrop} />);
+    press(getByTestId('grip'), 150, 110);
+    expect(api.activeZone).toBeNull();
+    move(1020, 400);
+    expect(api.activeZone).toEqual({ id: 'right', x: 512, y: 0, width: 512, height: 768 });
+    move(1020, 401, true);
+    expect(api.activeZone).toBeNull();
+    fireEvent.mouseUp(document);
+    expect(onZoneDrop).not.toHaveBeenCalled();
+    expect(api.size).toEqual({ width: 300, height: 200 });
+  });
+
+  it('does not answer to a drag that starts in a trigger, until the pointer has left it', () => {
+    const { getByTestId } = render(<Box {...box} defaultPosition={{ x: 300, y: 0 }} zones />);
+    press(getByTestId('grip'), 400, 8);
+    move(500, 8);
+    expect(api.activeZone).toBeNull();
+    move(500, 60);
+    move(500, 8);
+    expect(api.activeZone?.id).toBe('fill');
+    fireEvent.mouseUp(document);
+  });
+
+  it('takes a custom zone only once the pointer has travelled', () => {
+    const { getByTestId } = render(<Box {...box} zones={columns} />);
+    press(getByTestId('grip'), 150, 110);
+    move(152, 111);
+    fireEvent.mouseUp(document);
+    expect(api.size).toEqual({ width: 300, height: 200 });
+
+    press(getByTestId('grip'), 150, 110);
+    move(160, 111);
+    fireEvent.mouseUp(document);
+    expect(api.position).toEqual({ x: 0, y: 0 });
+    expect(api.size).toEqual({ width: 512, height: 768 });
+  });
+
+  it('gives the first size back after going from one zone to another', () => {
+    const { getByTestId } = render(<Box {...box} zones={columns} />);
+    drag(getByTestId('grip'), [150, 110], [200, 300]);
+    drag(getByTestId('grip'), [150, 10], [900, 300]);
+    expect(api.position.x).toBe(512);
+    press(getByTestId('grip'), 600, 10);
+    move(400, 300, true);
+    fireEvent.mouseUp(document);
+    expect(api.size).toEqual({ width: 300, height: 200 });
+  });
+
+  it('keeps the size once the user has resized the element in its zone', () => {
+    const { getByTestId } = render(<Box {...box} zones />);
+    drag(getByTestId('grip'), [150, 110], [2, 400]);
+    expect(api.size.width).toBe(512);
+    drag(getByTestId('corner'), [512, 768], [612, 768]);
+    drag(getByTestId('grip'), [150, 10], [300, 300]);
+    expect(api.size.width).toBe(612);
+  });
+
+  it('drops in no zone when the system takes the touch over, or the element unmounts', () => {
+    const onZoneDrop = jest.fn();
+    const onDragEnd = jest.fn();
+    const { getByTestId, unmount } = render(
+      <Box {...box} zones onZoneDrop={onZoneDrop} onDragEnd={onDragEnd} />
+    );
+    const touch = (clientX: number, clientY: number) => {
+      const point = { identifier: 1, target: getByTestId('grip'), clientX, clientY };
+      return { touches: [point], changedTouches: [point] };
+    };
+
+    fireEvent.touchStart(getByTestId('grip'), touch(150, 110));
+    fireEvent.touchMove(document, touch(2, 400));
+    expect(api.activeZone?.id).toBe('left');
+    fireEvent.touchCancel(document, touch(2, 400));
+    expect(api.activeZone).toBeNull();
+    expect(onDragEnd).toHaveBeenCalledTimes(1);
+
+    // Away from where the touch ended: a press there would be the mouse event emulated from it.
+    press(getByTestId('grip'), 300, 400);
+    move(2, 400);
+    unmount();
+    expect(onDragEnd).toHaveBeenCalledTimes(2);
+    expect(onZoneDrop).not.toHaveBeenCalled();
+  });
+
+  it('is off while an axis is locked', () => {
+    const { getByTestId } = render(<Box {...box} zones axis="x" />);
+    press(getByTestId('grip'), 150, 110);
+    move(2, 400);
+    expect(api.activeZone).toBeNull();
+    fireEvent.mouseUp(document);
+  });
+});

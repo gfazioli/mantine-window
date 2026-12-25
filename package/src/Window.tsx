@@ -35,6 +35,7 @@ import {
 } from './LayoutIcons';
 import type { ResizeDirection } from './lib/keyboard-resize';
 import type { WindowSnapOptions } from './lib/snap';
+import type { WindowZone } from './lib/zones';
 import { WindowGroup } from './WindowGroup';
 import classes from './Window.module.css';
 
@@ -54,7 +55,8 @@ export type WindowStylesNames =
   | 'resizeHandleBottomRight'
   | 'resizeHandleBottom'
   | 'resizeHandleBottomLeft'
-  | 'resizeHandleLeft';
+  | 'resizeHandleLeft'
+  | 'zonePreview';
 
 export type WindowCssVariables = {
   root: '--window-background' | '--window-radius' | '--window-shadow';
@@ -73,6 +75,7 @@ export type WindowCssVariables = {
   resizeHandleBottom: never;
   resizeHandleBottomLeft: never;
   resizeHandleLeft: never;
+  zonePreview: '--window-radius' | '--window-zone-color';
 };
 
 export type ResizableMode = 'none' | 'vertical' | 'horizontal' | 'both';
@@ -252,6 +255,17 @@ export interface WindowBaseProps {
    */
   snap?: boolean | WindowSnapOptions;
 
+  /**
+   * Zones the window fills when it is dropped with the pointer in them, previewed during the drag.
+   * `true` for the halves (left and right edge), the quarters (corners) and the whole area (top
+   * edge), or a list of your own. Dragging the window out gives its earlier size back. Holding Alt
+   * (Option) suspends them, and so does `axis`. Default: the group's `zones`, or `false`
+   */
+  zones?: boolean | WindowZone[];
+
+  /** Called once when the window is dropped in a zone, with the zone's id: after the window has taken it, before `onDragEnd`. */
+  onZoneDrop?: (zoneId: string) => void;
+
   // ─── Behavior ───────────────────────────────────────────────────────
 
   /** Whether to persist position and size in localStorage. You have to set the `id` or `title` prop for persistence to work. Default: false */
@@ -347,10 +361,12 @@ export const defaultProps: Partial<WindowProps> = {
 };
 
 const varsResolver = createVarsResolver<WindowFactory>((_, { radius, shadow }) => {
+  const windowRadius = radius === undefined ? 'var(--mantine-radius-lg)' : getRadius(radius);
+
   return {
     root: {
       '--window-background': 'var(--mantine-color-default)',
-      '--window-radius': radius === undefined ? 'var(--mantine-radius-lg)' : getRadius(radius),
+      '--window-radius': windowRadius,
       '--window-shadow': getShadow(shadow),
     },
     container: {},
@@ -368,6 +384,11 @@ const varsResolver = createVarsResolver<WindowFactory>((_, { radius, shadow }) =
     resizeHandleBottom: {},
     resizeHandleBottomLeft: {},
     resizeHandleLeft: {},
+    // Outside the root, so it needs a radius of its own.
+    zonePreview: {
+      '--window-radius': windowRadius,
+      '--window-zone-color': 'var(--mantine-primary-color-filled)',
+    },
   };
 });
 
@@ -406,6 +427,8 @@ export const Window = factory<WindowFactory>((_props) => {
     dragBounds,
     keepInBounds,
     snap,
+    zones,
+    onZoneDrop,
     priority,
     x,
     y,
@@ -468,6 +491,7 @@ export const Window = factory<WindowFactory>((_props) => {
     isVisible,
     zIndex,
     isActive,
+    activeZone,
     withinPortal: resolvedWithinPortal,
     getDragHandleProps,
     getResizeHandleProps,
@@ -510,8 +534,9 @@ export const Window = factory<WindowFactory>((_props) => {
     );
 
   const dragHandleProps = getDragHandleProps();
+  const rootPosition = resolvedWithinPortal ? 'fixed' : 'absolute';
 
-  return (
+  const root = (
     <Box
       ref={mergedRef}
       onClick={bringToFront}
@@ -532,7 +557,7 @@ export const Window = factory<WindowFactory>((_props) => {
       bg={color}
       {...getStyles('root', {
         style: {
-          position: resolvedWithinPortal ? 'fixed' : 'absolute',
+          position: rootPosition,
           left: position.x,
           top: position.y,
           width: size.width,
@@ -604,7 +629,7 @@ export const Window = factory<WindowFactory>((_props) => {
                           variant="subtle"
                           size="lg"
                           aria-label="Snap left"
-                          onClick={() => applySingleLayout('snap-left')}
+                          onClick={() => applySingleLayout('left')}
                         >
                           <SnapLeftIcon />
                         </ActionIcon>
@@ -612,7 +637,7 @@ export const Window = factory<WindowFactory>((_props) => {
                           variant="subtle"
                           size="lg"
                           aria-label="Snap right"
-                          onClick={() => applySingleLayout('snap-right')}
+                          onClick={() => applySingleLayout('right')}
                         >
                           <SnapRightIcon />
                         </ActionIcon>
@@ -620,7 +645,7 @@ export const Window = factory<WindowFactory>((_props) => {
                           variant="subtle"
                           size="lg"
                           aria-label="Snap top"
-                          onClick={() => applySingleLayout('snap-top')}
+                          onClick={() => applySingleLayout('top')}
                         >
                           <SnapTopIcon />
                         </ActionIcon>
@@ -628,7 +653,7 @@ export const Window = factory<WindowFactory>((_props) => {
                           variant="subtle"
                           size="lg"
                           aria-label="Snap bottom"
-                          onClick={() => applySingleLayout('snap-bottom')}
+                          onClick={() => applySingleLayout('bottom')}
                         >
                           <SnapBottomIcon />
                         </ActionIcon>
@@ -811,6 +836,30 @@ export const Window = factory<WindowFactory>((_props) => {
         )}
       </Box>
     </Box>
+  );
+
+  return (
+    <>
+      {/* Before the window, with its z-index: under it, and over the windows it is above. */}
+      {activeZone && (
+        <Box
+          key="zone-preview"
+          aria-hidden
+          data-zone={activeZone.id}
+          {...getStyles('zonePreview', {
+            style: {
+              position: rootPosition,
+              left: activeZone.x,
+              top: activeZone.y,
+              width: activeZone.width,
+              height: activeZone.height,
+              zIndex,
+            },
+          })}
+        />
+      )}
+      {root}
+    </>
   );
 });
 

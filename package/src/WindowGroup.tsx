@@ -18,6 +18,7 @@ import {
   updateInStack,
   type StackItem,
 } from './lib/stacking';
+import type { WindowZone } from './lib/zones';
 import {
   WindowGroupProvider,
   type WindowCallbacks,
@@ -69,6 +70,9 @@ export interface WindowGroupProps extends BoxProps {
   /** Default `snap` of the windows in this group: each can set its own, or turn it off. Default: false */
   snap?: boolean | WindowSnapOptions;
 
+  /** Default `zones` of the windows in this group: each can set its own, or turn them off. Default: false */
+  zones?: boolean | WindowZone[];
+
   /** Ref to access group API imperatively (applyLayout, closeAll, etc.) */
   groupRef?: React.Ref<WindowGroupContextValue>;
 
@@ -108,6 +112,7 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
     maxZIndex,
     zIndexStrategy = 'increment',
     snap,
+    zones,
     groupRef,
     onLayoutChange,
     children,
@@ -388,6 +393,7 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
       stackOrder,
       activeWindow,
       snap,
+      zones,
       getSnapTargets,
       showToolsButton,
     }),
@@ -410,6 +416,7 @@ export const WindowGroup = factory<WindowGroupFactory>((_props) => {
       stackOrder,
       activeWindow,
       snap,
+      zones,
       getSnapTargets,
       showToolsButton,
     ]

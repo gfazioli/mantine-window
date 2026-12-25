@@ -13,11 +13,13 @@ import {
   type WindowSnapOptions,
 } from '../lib/snap';
 import { clampToArea } from '../lib/window-constraints';
+import type { WindowActiveZone, WindowZone } from '../lib/zones';
 import type { WindowBounds, WindowPosition, WindowSize } from '../Window';
 import { useWindowConstraints } from './use-window-constraints';
 import { useWindowDimensions } from './use-window-dimensions';
 import { useWindowDrag } from './use-window-drag';
 import { useWindowResize } from './use-window-resize';
+import { useWindowZones } from './use-window-zones';
 
 /** Where the element lives: `viewport` for a `position: fixed` element, `parent` for one absolutely positioned in its offset parent. */
 export type DragResizeBoundary = 'viewport' | 'parent';
@@ -78,6 +80,15 @@ export interface UseDragResizeOptions {
   /** The other rectangles to stick to, in pixels of the boundary. Read once per gesture. */
   snapTargets?: () => WindowRect[];
 
+  /**
+   * Areas that resize the element when it is dropped with the pointer in them. `true` for the
+   * halves (left and right edge), the quarters (corners) and the whole area (top edge), or a list
+   * of your own. Render the preview from `activeZone`. Dragging the element out gives its earlier
+   * size back. Holding Alt (Option) suspends them, and so does `axis`.
+   * @default false
+   */
+  zones?: boolean | WindowZone[];
+
   /** Pixels added or removed by an arrow key on a keyboard resize handle. @default 10 */
   resizeStep?: number;
 
@@ -95,6 +106,9 @@ export interface UseDragResizeOptions {
 
   /** Called once when a drag gesture ends. Always paired with a preceding `onDragStart`. */
   onDragEnd?: () => void;
+
+  /** Called once when the element is dropped in a zone, after it has taken it and before `onDragEnd`. */
+  onZoneDrop?: (zoneId: string) => void;
 
   /** Called once when a resize gesture starts. A key press on a keyboard handle is one gesture. */
   onResizeStart?: () => void;
@@ -153,6 +167,9 @@ export interface UseDragResizeReturnValue<T extends HTMLElement = HTMLDivElement
   /** `true` while a pointer resize gesture is in progress. */
   isResizing: boolean;
 
+  /** The zone the element would take if it were dropped now, in pixels: what to preview. `null` when there is none. */
+  activeZone: WindowActiveZone | null;
+
   /** The rectangle of the element as rendered, in pixels of the boundary: what the `snapTargets` of another element need. */
   getRect: () => WindowRect;
 
@@ -207,12 +224,14 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     keepInBounds = true,
     snap,
     snapTargets,
+    zones,
     resizeStep = 10,
     resizeShiftStep = 50,
     onPositionChange,
     onSizeChange,
     onDragStart,
     onDragEnd,
+    onZoneDrop,
     onResizeStart,
     onResizeEnd,
   } = options;
@@ -311,7 +330,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     return { ...pos, width: el?.offsetWidth || sz.width, height: el?.offsetHeight || sz.height };
   }, []);
 
-  // ─── Snapping ───────────────────────────────────────────────────────
+  // ─── Snapping and zones ─────────────────────────────────────────────
 
   const resolvedSnap = resolveSnap(snap);
   // Measured once per gesture, when it first moves: the others stay put while this one does.
@@ -324,6 +343,14 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
       dragBounds: constraints.dragBoundsPx,
       targets: (targetsRef.current ??= (resolvedSnap.windows && snapTargets?.()) || []),
     };
+
+  const { activeZone, startZones, moveZones, endZones, getRestoreSize, fitZoned } = useWindowZones({
+    // A zone changes both coordinates, which a locked axis does not allow.
+    zones: (!axis && zones) || null,
+    withinPortal,
+    area: boundarySize,
+    elementRef,
+  });
 
   // ─── Pointer gestures ───────────────────────────────────────────────
 
@@ -353,6 +380,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
 
   const drag = useWindowDrag({
     positionPx: constraints.positionPx,
+    sizePx: constraints.sizePx,
     dragBoundsPx: constraints.dragBoundsPx,
     withinPortal,
     viewportWidth: dimensions.viewportDimensions.width,
@@ -363,12 +391,15 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     keepInBounds,
     getRect,
     getSnapContext,
-    setPosition: gestureSetters.setPosition,
-    onDragStart: () => {
+    getRestoreSize,
+    ...gestureSetters,
+    onDragStart: (clientX, clientY) => {
       startGesture();
+      startZones(clientX, clientY);
       setIsDragging(true);
       callbacksRef.current.onDragStart?.();
     },
+    onDragMove: moveZones,
     onDragEnd: () => {
       setIsDragging(false);
       callbacksRef.current.onDragEnd?.();
@@ -399,6 +430,20 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
   const resizeRef = useRef(resize);
   resizeRef.current = resize;
 
+  // `dropped`: the user let go. A touch the system took over ends the drag where it is.
+  const endDragRef = useRef<(dropped: boolean) => void>(() => {});
+  endDragRef.current = (dropped) => {
+    if (drag.isDragging.current) {
+      const zone = endZones(dropped, drag.gestureSize.current);
+      if (zone) {
+        setPosition({ x: zone.x, y: zone.y });
+        setSize({ width: zone.width, height: zone.height });
+        onZoneDrop?.(zone.id);
+      }
+    }
+    drag.handleDragEnd();
+  };
+
   // When and where the last touch ended anywhere on the page: see EMULATED_MOUSE_WINDOW_MS.
   const lastTouchEndRef = useRef({ time: -Infinity, x: 0, y: 0 });
 
@@ -410,9 +455,9 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
   );
 
   useEffect(() => {
-    const endGestures = () => {
+    const endGestures = (dropped: boolean) => {
       if (dragRef.current.isDragging.current || resizeRef.current.isResizing.current) {
-        dragRef.current.handleDragEnd();
+        endDragRef.current(dropped);
         resizeRef.current.handleResizeEnd();
         document.body.style.userSelect = '';
         document.body.style.cursor = '';
@@ -434,7 +479,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
 
     const handleMouseUp = () => {
       if (activeTouchId() === null) {
-        endGestures();
+        endGestures(true);
       }
     };
 
@@ -443,7 +488,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
       // touch over) is over once its finger is no longer on the screen.
       const id = activeTouchId();
       if (id !== null && !findTouch(e.touches, id)) {
-        endGestures();
+        endGestures(false);
       }
     };
 
@@ -477,7 +522,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
 
       const id = activeTouchId();
       if (id !== null && findTouch(e.changedTouches, id)) {
-        endGestures();
+        endGestures(e.type === 'touchend');
       }
     };
 
@@ -534,6 +579,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     };
 
     if (width !== sz.width || height !== sz.height) {
+      fitZoned(sz, { width, height });
       setSize({ width, height });
     }
     if (next.x !== pos.x || next.y !== pos.y) {
@@ -680,6 +726,7 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
     setSize,
     isDragging,
     isResizing,
+    activeZone,
     getRect,
     boundarySize,
     getDragHandleProps,
