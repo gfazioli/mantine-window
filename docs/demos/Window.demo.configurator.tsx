@@ -27,8 +27,8 @@ import { Window, type WindowProps } from '@gfazioli/mantine-window';
 import { Box, Title } from '@mantine/core';
 
 function Demo() {
+  // The Window is positioned in its parent container here: see "withinPortal" below.
   return (
-    {/** In this demo, the Window is positioned relative to its parent container. Check the docs below to learn more about the "withinPortal" prop. */}
     <Box pos="relative" style={{ width: '100%', height: 500 }}>
       <Window
         defaultX={0} defaultY={0}
