@@ -493,7 +493,23 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
       }
     };
 
+    let wheelTime = -Infinity;
+    let lastScroll = { left: 0, top: 0 };
+    const readParentScroll = () => {
+      const parent = withinPortal ? null : elementRef.current?.offsetParent;
+      return {
+        left: parent && 'scrollLeft' in parent ? (parent as HTMLElement).scrollLeft : 0,
+        top: parent && 'scrollTop' in parent ? (parent as HTMLElement).scrollTop : 0,
+      };
+    };
+    const handleWheel = () => {
+      wheelTime = Date.now();
+    };
+
     const moveGesture = (clientX: number, clientY: number, free: boolean) => {
+      if (!lastMoveRef.current) {
+        lastScroll = readParentScroll();
+      }
       dragRef.current.handleDragMove(clientX, clientY, free);
 
       if (resizeRef.current.isResizing.current) {
@@ -515,17 +531,22 @@ export function useDragResize<T extends HTMLElement = HTMLDivElement>(
 
     // Scrolled with the wheel, the pointer is over another point of the container and the element
     // goes with it, at once. Only then: an element that makes its container scroll leaves less to
-    // scroll as it moves back, and following that scroll would move it again, on and on.
-    let wheelTime = -Infinity;
-    const handleWheel = () => {
-      wheelTime = Date.now();
-    };
+    // scroll as it moves back, and following that scroll would move it again, on and on. For that
+    // case the grab absorbs the scroll delta instead, so the next move does not jump by it.
     const handleScroll = () => {
       const isActive = dragRef.current.isDragging.current || resizeRef.current.isResizing.current;
+      const scroll = readParentScroll();
       if (isActive && lastMoveRef.current && Date.now() - wheelTime < WHEEL_SCROLL_MS) {
         const { clientX, clientY, free } = lastMoveRef.current;
         moveGesture(clientX, clientY, free);
+      } else if (dragRef.current.isDragging.current) {
+        const dx = scroll.left - lastScroll.left;
+        const dy = scroll.top - lastScroll.top;
+        if (dx !== 0 || dy !== 0) {
+          dragRef.current.shiftGrab(dx, dy);
+        }
       }
+      lastScroll = scroll;
     };
 
     const handleMouseMove = (e: MouseEvent) => {

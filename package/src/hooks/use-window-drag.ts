@@ -300,6 +300,14 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     }
   }, []);
 
+  /** Absorbs a scroll that was not of the wheel into the grab, so the next move does not jump. */
+  const shiftGrab = (dx: number, dy: number) => {
+    dragStart.current = {
+      x: dragStart.current.x + dx,
+      y: dragStart.current.y + dy,
+    };
+  };
+
   return {
     isDragging,
     touchId,
@@ -308,5 +316,6 @@ export function useWindowDrag(options: UseWindowDragOptions) {
     handleTouchStartDrag,
     handleDragMove,
     handleDragEnd,
+    shiftGrab,
   };
 }

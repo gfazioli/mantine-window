@@ -636,18 +636,21 @@ describe('useDragResize in a container', () => {
     expect(api.position).toEqual({ x: 112, y: 210 });
   });
 
-  it('does not follow a scroll that is not of the wheel until the next move', () => {
+  it('absorbs a non-wheel scroll into the grab so the next move does not jump', () => {
     const now = jest.spyOn(Date, 'now');
     const { getByTestId } = render(<Box {...box} boundary="parent" />);
     fireEvent.mouseDown(getByTestId('grip'), { clientX: 350, clientY: 410 });
     move(360, 410);
+    expect(api.position).toEqual({ x: 110, y: 100 });
     fireEvent.wheel(document);
     now.mockReturnValue(Date.now() + 5000);
+    // The window shortened the scrollable area; the browser clamped scrollTop.
     parent.scrollTop -= 30;
     fireEvent.scroll(document);
+    // Still under the pointer: the grab took the scroll delta.
     expect(api.position).toEqual({ x: 110, y: 100 });
     move(361, 410);
-    expect(api.position).toEqual({ x: 111, y: 70 });
+    expect(api.position).toEqual({ x: 111, y: 100 });
     fireEvent.mouseUp(document);
     now.mockRestore();
   });
